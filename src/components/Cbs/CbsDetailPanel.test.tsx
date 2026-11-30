@@ -2,8 +2,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cbsItemDetailQueryOptions, type CbsItemDetail } from "~/utils/cbs";
-import type { CbsTreeNode } from "~/lib/cbs-tree";
+import {
+  cbsItemDetailQueryOptions,
+  cbsLegacyDetailQueryOptions,
+  type CbsItemDetail,
+  type CbsLegacyDetail,
+} from "~/utils/cbs";
+import {
+  buildCbsTree,
+  cbsLegacyTreeRow,
+  type CbsTreeNode,
+} from "~/lib/cbs-tree";
 import { CbsDetailPanel, cbsCodeLink } from "./CbsDetailPanel";
 
 /**
@@ -108,5 +117,75 @@ describe("CbsDetailPanel copy link", () => {
     ).toBeNull();
     // The panel itself still renders.
     expect(screen.getByRole("button", { name: "Close details" })).toBeTruthy();
+  });
+});
+
+describe("CbsDetailPanel on a legacy code", () => {
+  it("reads the legacy row by its stored id, not a catalog row", () => {
+    const flags = {
+      laborCode: true,
+      subReporting: false,
+      materialCode: false,
+      equipmentCode: false,
+      otherCode: false,
+      rentalCode: false,
+    };
+    const [legacyNode] = buildCbsTree([
+      cbsLegacyTreeRow({
+        id: 7,
+        code: "0011000",
+        name: "Project Management",
+        uom: "HR",
+        status: "Retired",
+        ...flags,
+      }),
+    ]);
+    const client = new QueryClient();
+    // Both tables have an id 7; only the legacy one is this row.
+    client.setQueryData(cbsItemDetailQueryOptions(7).queryKey, {
+      id: 7,
+      uom: "WRONG",
+    } as CbsItemDetail);
+    client.setQueryData(cbsLegacyDetailQueryOptions(7).queryKey, {
+      id: 7,
+      code: "0011000",
+      name: "Project Management",
+      uom: "HR",
+      rowType: "Detail",
+      ...flags,
+      legacyCostType: "L",
+      l1Description: "INDIRECTS",
+      l2Description: null,
+      l3Description: null,
+      notes: "HR = total hours",
+      status: "Retired",
+      sourceRow: 5,
+      l1Filled: true,
+      duplicateCode: false,
+    } satisfies CbsLegacyDetail);
+    render(
+      <QueryClientProvider client={client}>
+        <CbsDetailPanel
+          selected={legacyNode}
+          linkPath="/admin/master-cbs"
+          onClose={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+
+    const field = (label: string) =>
+      screen.getByText(label).nextElementSibling?.textContent;
+    expect(field("Legacy")).toBe("TRUE");
+    expect(field("Status")).toBe("Retired");
+    expect(field("Cost Code")).toBe("0011000");
+    expect(field("UOM")).toBe("HR");
+    expect(field("Legacy Cost Type")).toBe("L");
+    expect(field("Notes")).toBe("HR = total hours");
+    expect(field("L1 Filled")).toBe("YES");
+    // Blank and NO fields are left out, as on a catalog row.
+    expect(screen.queryByText("L2 Description")).toBeNull();
+    expect(screen.queryByText("Duplicate Code")).toBeNull();
+    expect(screen.getByText(/Level 0 · Legacy/)).toBeInTheDocument();
+    expect(screen.queryByText("WRONG")).toBeNull();
   });
 });

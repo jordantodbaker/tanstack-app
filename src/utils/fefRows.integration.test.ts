@@ -132,7 +132,7 @@ describeIntegration("integration: FefRow autosave upsert", () => {
   it("saves a section bigger than one INSERT batch, whole", async () => {
     const n = FEF_UPSERT_BATCH_ROWS * 2 + 5;
     const saved = await save(sheet(n));
-    expect(saved).toHaveLength(n);
+    expect(saved.rows).toHaveLength(n);
     expect(await db.fefRow.count({ where: { versionId } })).toBe(n);
   });
 

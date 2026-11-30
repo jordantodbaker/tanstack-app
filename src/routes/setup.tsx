@@ -220,32 +220,26 @@ function CbsTreeEditor({
 
   const totalSelected = selectedIds.size;
 
-  // Compute the delta inside the setSelectedIds updater so we always read
-  // the latest *queued* selection, not a render-stale ref. With a ref,
-  // rapid back-to-back clicks would diff against the previous render's
-  // selection and send mutations that don't match the UI.
+  // The selection as of the last click, not the last render, so rapid clicks
+  // each diff against the one before. Not read out of a state updater: React
+  // may run an updater later, at render, and the save below then saw an empty
+  // delta and was skipped while the box showed ticked.
+  const latestIds = React.useRef(selectedIds);
   const { mutate } = mutation;
   const toggleNode = React.useCallback(
     (node: CbsTreeNode) => {
-      let addIds: number[] = [];
-      let removeIds: number[] = [];
-      setSelectedIds((prev) => {
-        const state = getNodeSelectionState(node, prev);
-        const ids = node.descendantItemIds;
-        if (state === "checked") {
-          removeIds = ids.filter((id) => prev.has(id));
-          if (removeIds.length === 0) return prev;
-          const next = new Set(prev);
-          for (const id of removeIds) next.delete(id);
-          return next;
-        }
-        addIds = ids.filter((id) => !prev.has(id));
-        if (addIds.length === 0) return prev;
-        const next = new Set(prev);
-        for (const id of addIds) next.add(id);
-        return next;
-      });
+      const prev = latestIds.current;
+      const ids = node.descendantItemIds;
+      const uncheck = getNodeSelectionState(node, prev) === "checked";
+      const addIds = uncheck ? [] : ids.filter((id) => !prev.has(id));
+      const removeIds = uncheck ? ids.filter((id) => prev.has(id)) : [];
       if (addIds.length === 0 && removeIds.length === 0) return;
+
+      const next = new Set(prev);
+      for (const id of addIds) next.add(id);
+      for (const id of removeIds) next.delete(id);
+      latestIds.current = next;
+      setSelectedIds(next);
       mutate({ addIds, removeIds });
     },
     [mutate],

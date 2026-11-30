@@ -167,6 +167,47 @@ function renderSetup(allowedIds: number[], catalog: CbsTreeRow[] = CATALOG) {
 const checkbox = (label: string) =>
   screen.getByRole("checkbox", { name: `Toggle ${label}` });
 
+describe("Setup page, a level picked while filtering", () => {
+  const boxes = () =>
+    screen
+      .queryAllByRole("checkbox")
+      .map((b) => b.getAttribute("aria-label"))
+      .filter((l) => l?.startsWith("Toggle "));
+
+  it("gives the parents that do not match no checkbox", () => {
+    renderSetup([]);
+    fireEvent.click(screen.getByRole("button", { name: "Materials" }));
+    fireEvent.click(screen.getByRole("button", { name: "L5" }));
+    // The parents are there for shape…
+    for (const name of ["Civil", "Civil Shop Materials"]) {
+      expect(screen.getByText(name)).toBeInTheDocument();
+    }
+    // …but ticking one would grant everything beneath it, filtered out or not.
+    expect(boxes()).toEqual(["Toggle Topsoil"]);
+  });
+
+  it("still grants a row that does match, and only it", async () => {
+    renderSetup([]);
+    fireEvent.click(screen.getByRole("button", { name: "Materials" }));
+    fireEvent.click(screen.getByRole("button", { name: "L5" }));
+    fireEvent.click(checkbox("Topsoil"));
+    await waitFor(() =>
+      expect(updateAllowedFefCbsItems).toHaveBeenCalledWith({
+        data: { projectId: 1, addIds: [topsoil.id], removeIds: [] },
+      }),
+    );
+  });
+
+  it("gives the checkboxes back when the filter is cleared", () => {
+    renderSetup([]);
+    fireEvent.click(screen.getByRole("button", { name: "Materials" }));
+    fireEvent.click(screen.getByRole("button", { name: "L0" }));
+    expect(boxes()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(checkbox("Civil")).toBeInTheDocument();
+  });
+});
+
 describe("Setup page", () => {
   it("does not load the catalog in a route loader", () => {
     // A loader puts all ~5 MB of it in the HTML, and runs on nav-link hover.

@@ -26,6 +26,7 @@ import {
   getGroupL1,
   getNodeSelectionState,
   parseCbsDisplayCode,
+  cbsTreeWithParents,
   pruneCbsTree,
   selectionStateFromCounts,
   type CbsTreeItem,
@@ -709,6 +710,94 @@ describe("cbsIsActive", () => {
     for (const s of ["Inactive", "inactive", "Retired", "Superseded"]) {
       expect(cbsIsActive(s)).toBe(false);
     }
+  });
+});
+
+describe("cbsTreeWithParents", () => {
+  // Two divisions; labor and material lines at several depths under the first.
+  const tree = () =>
+    buildCbsTree(
+      [
+        "100-00-0000-00-0",
+        "101-00-0000-00-0",
+        "101-05-0000-00-0",
+        "101-05-1000-00-0",
+        "101-05-1000-00-L",
+        "101-05-1000-00-M",
+        "101-10-0000-00-M",
+        "102-00-0000-00-L",
+        "102-05-0000-00-L",
+        "600-00-0000-00-0",
+        "600-05-0000-00-M",
+      ].map((c) => item(c)),
+    );
+  /** Every row, indented, the ones kept only as parents in brackets. */
+  const outline = (nodes: CbsTreeNode[] | null): string[] =>
+    (nodes ?? []).flatMap((n) => [
+      "  ".repeat(n.depth) +
+        (n.unmatched ? `(${n.item.displayCode})` : n.item.displayCode),
+      ...outline(n.children),
+    ]);
+
+  it("keeps every parent up to the division, and drops branches with no match", () => {
+    expect(
+      outline(cbsTreeWithParents(tree(), { ...CBS_FILTER_NONE, labor: true })),
+    ).toEqual([
+      "(100-00-0000-00-0)",
+      "  (101-00-0000-00-0)",
+      "    (101-05-0000-00-0)",
+      "      (101-05-1000-00-0)",
+      "        101-05-1000-00-L",
+      // A parent that matches is a match, not a bracketed parent.
+      "  102-00-0000-00-L",
+      "    102-05-0000-00-L",
+    ]);
+  });
+
+  it("keeps matches in several branches", () => {
+    expect(
+      outline(
+        cbsTreeWithParents(tree(), { ...CBS_FILTER_NONE, material: true }),
+      ),
+    ).toEqual([
+      "(100-00-0000-00-0)",
+      "  (101-00-0000-00-0)",
+      "    (101-05-0000-00-0)",
+      "      (101-05-1000-00-0)",
+      "        101-05-1000-00-M",
+      "    101-10-0000-00-M",
+      "(600-00-0000-00-0)",
+      "  600-05-0000-00-M",
+    ]);
+  });
+
+  it("matches what the strict filter matches, no more and no less", () => {
+    const filter = { ...CBS_FILTER_NONE, labor: true, query: "102" };
+    const codes = (nodes: CbsTreeNode[], all: boolean): string[] =>
+      nodes.flatMap((n) => [
+        ...(all || !n.unmatched ? [n.item.displayCode] : []),
+        ...codes(n.children, all),
+      ]);
+    expect(codes(cbsTreeWithParents(tree(), filter)!, false)).toEqual(
+      codes(pruneCbsTree(tree(), filter).nodes, true),
+    );
+  });
+
+  it("is empty when nothing matches, and null when no strict filter is on", () => {
+    expect(
+      cbsTreeWithParents(tree(), { ...CBS_FILTER_NONE, rental: true }),
+    ).toEqual([]);
+    expect(
+      cbsTreeWithParents(tree(), { ...CBS_FILTER_NONE, query: "101" }),
+    ).toBeNull();
+    expect(cbsTreeWithParents(tree(), CBS_FILTER_NONE)).toBeNull();
+  });
+
+  it("leaves the tree it was given alone", () => {
+    const t = tree();
+    const before = outline(t);
+    cbsTreeWithParents(t, { ...CBS_FILTER_NONE, labor: true });
+    expect(outline(t)).toEqual(before);
   });
 });
 

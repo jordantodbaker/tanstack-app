@@ -240,3 +240,38 @@ describe("SearchableSelect panel placement", () => {
     expect(panel()).toBeNull();
   });
 });
+
+describe("SearchableSelect in a frozen grid cell", () => {
+  it("draws its panel outside the cell, so the cell's z-index cannot bury it", () => {
+    // A frozen column's cell: sticky with a z-index, i.e. its own stacking
+    // context. A panel inside it paints at the cell's z-10 whatever its own
+    // z-50 says, under the frozen cells of the rows below.
+    const { container } = render(
+      <div style={{ position: "sticky", zIndex: 10 }}>
+        <SearchableSelect value="" options={OPTIONS} onSelect={() => {}} />
+      </div>,
+    );
+    fireEvent.click(trigger());
+    const search = screen.getByPlaceholderText("Search…");
+    expect(container.contains(search)).toBe(false);
+    expect(document.body.contains(search)).toBe(true);
+  });
+
+  it("still picks an option and closes from the detached panel", () => {
+    const onSelect = vi.fn();
+    render(<SearchableSelect value="" options={OPTIONS} onSelect={onSelect} />);
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByText("101-05-1000-00-0: Site/Road Excavation"));
+    expect(onSelect).toHaveBeenCalledWith("101-05-1000-00-0");
+    expect(screen.queryByPlaceholderText("Search…")).toBeNull();
+  });
+
+  it("stays open on a click inside the panel, closes on one outside", () => {
+    render(<SearchableSelect value="" options={OPTIONS} onSelect={() => {}} />);
+    fireEvent.click(trigger());
+    fireEvent.mouseDown(screen.getByPlaceholderText("Search…"));
+    expect(screen.queryByPlaceholderText("Search…")).not.toBeNull();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByPlaceholderText("Search…")).toBeNull();
+  });
+});

@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { editableCellClass } from "~/lib/table-utils";
 
 /** Cap the number of option rows rendered at once. Some lists (e.g. the ~1,100
@@ -50,7 +51,10 @@ function measure(rect: DOMRect, panel: HTMLElement | null): PanelAnchor {
   const above = rect.top - GAP - MARGIN;
   // Measure what the panel wants so a short list isn't given a tall box, and
   // so the flip only happens when the content genuinely doesn't fit below.
-  const wanted = Math.min(panel?.scrollHeight ?? MAX_PANEL_HEIGHT, MAX_PANEL_HEIGHT);
+  const wanted = Math.min(
+    panel?.scrollHeight ?? MAX_PANEL_HEIGHT,
+    MAX_PANEL_HEIGHT,
+  );
   const flip = below < Math.min(wanted, MIN_PANEL_HEIGHT) && above > below;
   const maxHeight = Math.max(MIN_PANEL_HEIGHT, flip ? above : below);
   const height = Math.min(wanted, maxHeight);
@@ -117,9 +121,8 @@ export function SearchableSelect({
   React.useEffect(() => {
     if (!open) return;
     function onDocMouseDown(e: MouseEvent) {
-      // The panel is still a DOM child of the trigger (only its painting is
-      // detached by `fixed`), so the container check already covers it — the
-      // explicit panel check keeps that true if it is ever portalled out.
+      // The panel is portalled to <body>, outside the trigger's DOM, so it
+      // needs its own check.
       const target = e.target as Node;
       const inTrigger = containerRef.current?.contains(target);
       const inPanel = panelRef.current?.contains(target);
@@ -153,9 +156,8 @@ export function SearchableSelect({
     setSearch("");
   }
 
-  const visible = filtered.length > MAX_VISIBLE
-    ? filtered.slice(0, MAX_VISIBLE)
-    : filtered;
+  const visible =
+    filtered.length > MAX_VISIBLE ? filtered.slice(0, MAX_VISIBLE) : filtered;
   const hiddenCount = filtered.length - visible.length;
 
   const selected = options.find((o) => o.value === value);
@@ -179,69 +181,74 @@ export function SearchableSelect({
         </span>
         <span className="ml-2 shrink-0 text-slate-400">▾</span>
       </button>
-      {open && (
-        <div
-          ref={panelRef}
-          // `fixed`, not `absolute`: the take-off grid scrolls inside an
-          // `overflow-auto` box, which clipped the panel to the table, and its
-          // sticky header/frozen columns (z-20/z-30) painted over what was
-          // left. z-50 matches the grid's own context menu.
-          style={{
-            top: anchor?.top ?? -9999,
-            left: anchor?.left ?? -9999,
-            width: anchor?.width,
-            maxHeight: anchor?.maxHeight,
-            visibility: anchor ? "visible" : "hidden",
-          }}
-          className="fixed z-50 flex flex-col overflow-hidden rounded border border-slate-300 bg-white shadow-lg"
-        >
-          <input
-            type="text"
-            autoFocus
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search…"
-            className="w-full border-b border-slate-200 px-2 py-1.5 text-sm focus:outline-none"
-          />
-          <ul className="min-h-0 flex-1 overflow-auto py-1">
-            <li>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => apply("")}
-                className="block w-full cursor-pointer px-2 py-1 text-left text-sm text-slate-400 hover:bg-slate-100"
-              >
-                {placeholder}
-              </button>
-            </li>
-            {filtered.length === 0 ? (
-              <li className="px-2 py-1 text-sm text-slate-400">
-                {loading ? "Searching…" : "No matches"}
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            // `fixed`, not `absolute`: the take-off grid scrolls inside an
+            // `overflow-auto` box, which clipped the panel to the table.
+            // Portalled to <body> as well: a frozen column's cell is sticky
+            // with z-index 10, which makes it a stacking context, so a panel
+            // left inside it painted at z-10 whatever its own z-index, under
+            // the frozen cells of the rows below and the sticky header. z-50
+            // matches the grid's own context menu.
+            style={{
+              top: anchor?.top ?? -9999,
+              left: anchor?.left ?? -9999,
+              width: anchor?.width,
+              maxHeight: anchor?.maxHeight,
+              visibility: anchor ? "visible" : "hidden",
+            }}
+            className="fixed z-50 flex flex-col overflow-hidden rounded border border-slate-300 bg-white shadow-lg"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search…"
+              className="w-full border-b border-slate-200 px-2 py-1.5 text-sm focus:outline-none"
+            />
+            <ul className="min-h-0 flex-1 overflow-auto py-1">
+              <li>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => apply("")}
+                  className="block w-full cursor-pointer px-2 py-1 text-left text-sm text-slate-400 hover:bg-slate-100"
+                >
+                  {placeholder}
+                </button>
               </li>
-            ) : (
-              visible.map((opt) => (
-                <li key={opt.value}>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => apply(opt.value)}
-                    className={`block w-full cursor-pointer px-2 py-1 text-left text-sm hover:bg-slate-100 ${
-                      opt.value === value ? "bg-slate-50 font-medium" : ""
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
+              {filtered.length === 0 ? (
+                <li className="px-2 py-1 text-sm text-slate-400">
+                  {loading ? "Searching…" : "No matches"}
                 </li>
-              ))
-            )}
-            {hiddenCount > 0 && (
-              <li className="px-2 py-1 text-xs text-slate-400">
-                +{hiddenCount} more — type to narrow…
-              </li>
-            )}
-          </ul>
-        </div>
-      )}
+              ) : (
+                visible.map((opt) => (
+                  <li key={opt.value}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => apply(opt.value)}
+                      className={`block w-full cursor-pointer px-2 py-1 text-left text-sm hover:bg-slate-100 ${
+                        opt.value === value ? "bg-slate-50 font-medium" : ""
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  </li>
+                ))
+              )}
+              {hiddenCount > 0 && (
+                <li className="px-2 py-1 text-xs text-slate-400">
+                  +{hiddenCount} more — type to narrow…
+                </li>
+              )}
+            </ul>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

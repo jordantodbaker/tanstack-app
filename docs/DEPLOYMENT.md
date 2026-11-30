@@ -355,7 +355,10 @@ path on schedule; the catch-all rewrite routes it to the SSR handler, where the
 `runScheduledReminders()` via the `CRON_SECRET`-guarded `runRemindersCronFn`.
 
 The in-process `node-cron` in [cron.ts](../src/server/cron.ts) is retained as a
-fallback for long-running / non-serverless hosts. It does not register when
+fallback for long-running / non-serverless hosts. The server entry
+([server.ts](../src/server.ts)) registers it at startup. Before 2026-11-30 it
+was a side-effect import that the production build tree-shook, so it never
+ran from a built bundle. It does not register when
 `VERCEL` is set: a warm function instance can stay alive past 07:00, and a
 second pass alongside the platform cron could send a reminder twice.
 

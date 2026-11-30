@@ -1,10 +1,10 @@
 import cron from "node-cron";
 
 /**
- * In-process daily cron for time-based reminders. Registers exactly once
- * per Node process via a `globalThis` guard, mirroring how `db.ts` caches
- * the PrismaClient — without it, HMR or duplicate imports would schedule
- * the job multiple times.
+ * In-process daily cron for time-based reminders, imported by the server
+ * entry (`src/server.ts`). Registers exactly once per Node process via
+ * a `globalThis` guard, mirroring how `db.ts` caches the PrismaClient —
+ * without it, HMR would schedule the job multiple times.
  *
  * Schedule: 07:00 every day in the server's local time zone (typical
  * "start of business"). Adjust `CRON_EXPRESSION` if your deployment needs
@@ -21,7 +21,7 @@ type GlobalWithCron = typeof globalThis & {
 };
 const globalForCron = globalThis as GlobalWithCron;
 
-function registerReminderCron(): void {
+export function registerReminderCron(): void {
   if (globalForCron.__reminderCronRegistered) return;
   if (process.env.NODE_ENV !== "production" || process.env.VERCEL) {
     // Dev: skip the schedule entirely. Admins can still kick it via the
@@ -36,9 +36,8 @@ function registerReminderCron(): void {
     return;
   }
   cron.schedule(CRON_EXPRESSION, () => {
-    // Loaded when the job fires, not when this module does: `db.ts` imports
-    // this file, so a static import here would make every importer of
-    // prisma load the whole reminder and notification graph with it.
+    // Loaded when the job fires, not when the server starts, so startup
+    // doesn't pay for the reminder and notification graph.
     import("../utils/reminders.server")
       .then(({ runScheduledReminders }) => runScheduledReminders())
       .catch((err) => {
@@ -52,5 +51,3 @@ function registerReminderCron(): void {
     `[cron] Reminder schedule registered ("${CRON_EXPRESSION}", local time).`,
   );
 }
-
-registerReminderCron();

@@ -6,6 +6,7 @@ import {
   CBS_FILTER_NONE,
   type CbsRowFilter,
   cbsAncestorCodes,
+  cbsWithoutLeafContext,
   cbsValueFilterOptions,
   CBS_BLANK_VALUE,
   cbsFilterIsEmpty,
@@ -232,6 +233,30 @@ describe("cbsAncestorCodes", () => {
     expect(parentOf(tree, "290-05-0000-00-0")).toBe("290-00-0000-00-0");
   });
 
+  it("drops a context line its own roll-up makes a leaf", () => {
+    const rows = [
+      { displayCode: "012-35-0500-00-L" },
+      { displayCode: "012-35-0000-00-L", context: true },
+      { displayCode: "012-35-0000-00-0", context: true },
+      // No roll-up for Superintendents, so its L line is the parent.
+      { displayCode: "052-15-1000-00-L" },
+      { displayCode: "052-15-0000-00-L", context: true },
+    ];
+    expect(cbsWithoutLeafContext(rows).map((r) => r.displayCode)).toEqual([
+      "012-35-0500-00-L",
+      "012-35-0000-00-0",
+      "052-15-1000-00-L",
+      "052-15-0000-00-L",
+    ]);
+    // A granted line stays whatever sits above it.
+    expect(
+      cbsWithoutLeafContext([
+        { displayCode: "012-35-0000-00-L" },
+        { displayCode: "012-35-0000-00-0", context: true },
+      ]),
+    ).toHaveLength(2);
+  });
+
   it("leaves nothing to add once the parents are already granted", () => {
     const granted = [
       "600-00-0000-00-0",
@@ -408,7 +433,7 @@ describe("buildCbsTree", () => {
     expect(parentOf(tree, "100-00-0000-00-S")).toBe("100-00-0000-00-0");
   });
 
-  it("parents cost-type rows to the nearest ancestor of the same type, else the backbone", () => {
+  it("parents a row to the nearest level, its own cost type there before the backbone", () => {
     const tree = buildCbsTree([
       item("101-00-0000-00-0"),
       item("101-00-0000-00-M"),
@@ -418,15 +443,67 @@ describe("buildCbsTree", () => {
       item("101-15-0000-00-0"),
       item("101-15-0500-00-M"),
       item("101-15-0700-00-L"),
+      item("102-00-0000-00-0"),
+      item("102-05-0000-00-M"), // a typed summary with no roll-up
+      item("102-05-0500-00-M"),
+      item("102-05-0500-00-L"),
     ]);
     // Its own roll-up row wins over any same-type ancestor.
     expect(parentOf(tree, "101-05-0000-00-M")).toBe("101-05-0000-00-0");
-    // No roll-up at 101-05-0500 → the same-type ancestor walk takes over.
-    expect(parentOf(tree, "101-05-0500-00-M")).toBe("101-05-0000-00-M");
-    // No M twin at 101-15 → climbs to the account-level M summary.
-    expect(parentOf(tree, "101-15-0500-00-M")).toBe("101-00-0000-00-M");
-    // No L ancestor at all → nearest backbone row.
+    // That makes the M line a leaf: the account's deeper codes are its
+    // siblings under the roll-up, whatever their cost type.
+    expect(parentOf(tree, "101-05-0500-00-M")).toBe("101-05-0000-00-0");
+    // A nearer backbone beats a farther same-type summary.
+    expect(parentOf(tree, "101-15-0500-00-M")).toBe("101-15-0000-00-0");
     expect(parentOf(tree, "101-15-0700-00-L")).toBe("101-15-0000-00-0");
+    // With no roll-up, the typed summary gathers its own type only.
+    expect(parentOf(tree, "102-05-0500-00-M")).toBe("102-05-0000-00-M");
+    expect(parentOf(tree, "102-05-0500-00-L")).toBe("102-00-0000-00-0");
+  });
+
+  it("never nests a code under one of its own level (HO Project Controls)", () => {
+    const codes = [
+      "010-00-0000-00-0",
+      "012-00-0000-00-0",
+      "012-35-0000-00-0",
+      "012-35-0000-00-S",
+      "012-35-0000-00-L",
+      "012-35-0500-00-L",
+      "012-35-1000-00-0",
+      "012-35-1000-00-L",
+      "012-35-1005-00-L",
+      "012-35-1010-00-L",
+      "012-35-1500-00-L",
+      "012-35-2000-00-L",
+      "012-35-2500-00-L",
+      "012-35-3000-00-L",
+    ];
+    // Shuffled in, sorted out.
+    const tree = buildCbsTree([...codes].reverse().map((c) => item(c)));
+    const controls = find(tree, "012-35-0000-00-0")!;
+    expect(
+      controls.children.map((c) => [c.item.displayCode, c.level]),
+    ).toEqual([
+      ["012-35-0000-00-S", 3],
+      ["012-35-0000-00-L", 3],
+      ["012-35-0500-00-L", 3],
+      ["012-35-1000-00-0", 3],
+      ["012-35-1500-00-L", 3],
+      ["012-35-2000-00-L", 3],
+      ["012-35-2500-00-L", 3],
+      ["012-35-3000-00-L", 3],
+    ]);
+    expect(find(tree, "012-35-0000-00-L")!.children).toEqual([]);
+    expect(
+      find(tree, "012-35-1000-00-0")!.children.map((c) => [
+        c.item.displayCode,
+        c.level,
+      ]),
+    ).toEqual([
+      ["012-35-1000-00-L", 4],
+      ["012-35-1005-00-L", 4],
+      ["012-35-1010-00-L", 4],
+    ]);
   });
 
   it("collapses a row whose intermediate code is absent up to the nearest existing ancestor", () => {

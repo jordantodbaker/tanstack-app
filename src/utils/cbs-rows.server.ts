@@ -3,6 +3,7 @@ import { prisma } from "../server/db";
 import {
   cbsAncestorCodes,
   cbsIsActive,
+  cbsWithoutLeafContext,
   type CbsLegacyWireRow,
 } from "~/lib/cbs-tree";
 import { cbsTreeRowSelect, type CbsWireRow } from "./cbs";
@@ -76,7 +77,10 @@ export async function projectCostCodeRows(
   // A retired ancestor is still pulled in. It is structure, not a code anyone
   // can pick — `context: true` rows are muted, uncounted and unselectable —
   // and dropping it would strand its active children at the top level.
-  return [...granted, ...ancestors.map((a) => ({ ...a, context: true }))];
+  return cbsWithoutLeafContext([
+    ...granted,
+    ...ancestors.map((a) => ({ ...a, context: true })),
+  ]);
 }
 
 /**

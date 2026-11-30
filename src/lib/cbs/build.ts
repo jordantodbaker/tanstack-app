@@ -11,11 +11,13 @@
  * placeholder rows and depth = real nesting depth.
  *
  * Parenting is cost-type aware (T = 0 backbone / S sub / M material / L, E,
- * O, D, …): a row parents to the nearest existing ancestor of its OWN cost
- * type, else to the nearest "0" backbone ancestor. So Material rows nest under
- * Material summaries, Subcontract under Subcontract, Labor prefers Labor and
- * falls back to the backbone, and the S/M twins of a group root hang one level
- * below it. This mirrors the hierarchy of the Master CBS Dictionary workbook.
+ * O, D, …). A priced line whose account has a "0" roll-up row is that row's
+ * child and a leaf: 012-35-0000-00-L sits under 012-35-0000-00-0 beside
+ * 012-35-0500-00-L, never above it. Any other row parents to the nearest
+ * existing ancestor level, taking the code of its OWN cost type there before
+ * the "0" backbone, so a typed summary with no roll-up (052-15-0000-00-L)
+ * still gathers its own accounts. A child is therefore one level deeper than
+ * its parent, which is how the Master CBS Dictionary workbook reads.
  */
 import { BACKBONE_TYPE, type CbsTreeItem, type CbsTreeNode } from "./types";
 import { costType, lineage, sortCbsItems } from "./codes";
@@ -48,7 +50,6 @@ export function buildCbsTree<T extends CbsTreeItem>(
   for (const item of sortCbsItems(items)) {
     const type = costType(item);
     const { key, ancestors, level } = lineage(item);
-    const isGroupRoot = ancestors.length === 0;
 
     let parent: Build | null = null;
     // The "0" cost type IS the account's roll-up code, so an account's priced
@@ -66,19 +67,11 @@ export function buildCbsTree<T extends CbsTreeItem>(
     parent = ownRollUp;
 
     if (!parent) {
+      // Nearest level first, so a row never skips a closer summary for a
+      // farther one; within a level, its own cost type before the backbone.
       for (const a of ancestors) {
-        const hit = placed.get(`${a}|${type}`);
-        if (hit) {
-          parent = hit;
-          break;
-        }
-      }
-    }
-    if (!parent && type !== BACKBONE_TYPE) {
-      // No roll-up row for this account — the ~1,000 deliverable-style codes
-      // have none — so fall back to the nearest backbone above it.
-      for (const a of ancestors) {
-        const hit = placed.get(`${a}|${BACKBONE_TYPE}`);
+        const hit =
+          placed.get(`${a}|${type}`) ?? placed.get(`${a}|${BACKBONE_TYPE}`);
         if (hit) {
           parent = hit;
           break;
@@ -96,10 +89,13 @@ export function buildCbsTree<T extends CbsTreeItem>(
     };
     if (parent) parent.children.push(node);
     else roots.push(node);
-    // A group root's twins sit beside the root's other children (Civil
-    // Subcontracts next to Civil Shop Materials), so they never act as
-    // ancestors — only the backbone root does.
-    const actsAsAncestor = !(isGroupRoot && type !== BACKBONE_TYPE);
+    // A priced line under its own roll-up is a leaf: 012-35-0000-00-L prices
+    // "HO Project Controls", and the account's other codes (012-35-0500-00-L,
+    // …) are its siblings under 012-35-0000-00-0, not its children. Only a
+    // typed line with no roll-up row (052-15-0000-00-L) stands in as a
+    // parent. This covers a group root's twins too (Civil Subcontracts beside
+    // Civil Shop Materials), whose roll-up is the root.
+    const actsAsAncestor = !ownRollUp;
     if (actsAsAncestor && !placed.has(`${key}|${type}`)) {
       placed.set(`${key}|${type}`, node);
     }

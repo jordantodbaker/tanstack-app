@@ -8,7 +8,7 @@
  * health checks all need to ask the questions without pruning anything.
  */
 import { BACKBONE_TYPE, type CbsTreeItem } from "./types";
-import { cbsAncestorCodes } from "./codes";
+import { cbsAncestorCodes, cbsWithoutLeafContext } from "./codes";
 
 /**
  * The cost types a row can carry a companion for.
@@ -356,7 +356,7 @@ export function cbsActiveRows<
       out.push({ ...r, context: true });
     }
   }
-  return out;
+  return cbsWithoutLeafContext(out);
 }
 
 /**

@@ -24,6 +24,7 @@ export type { CbsTreeItem, CbsTreeNode } from "./cbs/types";
 export {
   getGroupL1,
   cbsAncestorCodes,
+  cbsWithoutLeafContext,
   getCbsLevel,
   parseCbsDisplayCode,
   withCbsLevels,

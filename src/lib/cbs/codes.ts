@@ -242,3 +242,24 @@ export function sortCbsItems<T extends CbsTreeItem>(items: readonly T[]): T[] {
       compareCbsDisplayCodes(a.displayCode, b.displayCode) || a.id - b.id,
   );
 }
+
+/**
+ * Drop the context rows `cbsAncestorCodes` pulled in that will not be anyone's
+ * parent: a priced line whose own roll-up is also in the set. `buildCbsTree`
+ * makes such a line a leaf, so as context it would only add a muted,
+ * childless row. 012-35-0500-00-L names both 012-35-0000-00-L and
+ * 012-35-0000-00-0 as possible parents; once the "-0" is there, the "-L" is
+ * not needed.
+ */
+export function cbsWithoutLeafContext<
+  T extends { displayCode: string; context?: boolean },
+>(rows: readonly T[]): T[] {
+  const codes = new Set(rows.map((r) => r.displayCode));
+  return rows.filter((r) => {
+    if (!r.context) return true;
+    const cut = r.displayCode.lastIndexOf("-");
+    const type = r.displayCode.slice(cut + 1);
+    if (type === BACKBONE_TYPE) return true;
+    return !codes.has(`${r.displayCode.slice(0, cut + 1)}${BACKBONE_TYPE}`);
+  });
+}

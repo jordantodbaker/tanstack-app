@@ -5,7 +5,7 @@ import {
   EditableCell,
   DisplayEditCell,
   ReadOnlyCell,
-  TakeOffIdReadOnlyCell,
+  CbsIdCell,
   CbsNameCell,
   CbsUomCell,
   DeleteRowCell,
@@ -37,7 +37,7 @@ const columnHelper = createColumnHelper<FefRow>();
 export const takeOffColumns: ColumnDef<FefRow, string>[] = [
   columnHelper.accessor("id", {
     header: "ID",
-    cell: TakeOffIdReadOnlyCell,
+    cell: CbsIdCell,
     size: 100,
   }),
   // Read-only: on piping the CBS item is DERIVED, not chosen. Weld group +
@@ -298,7 +298,7 @@ export const pipingTakeOffColumnGroups: ColumnGroup[] = [
 ];
 
 export const fieldEstimateColumns: ColumnDef<FefRow, string>[] = [
-  columnHelper.accessor("id", { header: "ID", cell: ReadOnlyCell, size: 150 }),
+  columnHelper.accessor("id", { header: "ID", cell: CbsIdCell, size: 150 }),
   columnHelper.accessor("name", {
     header: "Name",
     cell: CbsNameCell,
@@ -346,7 +346,9 @@ export const fieldEstimateColumns: ColumnDef<FefRow, string>[] = [
 ];
 
 export const supportLaborColumns: ColumnDef<FefRow, string>[] = [
-  columnHelper.accessor("id", { header: "ID", cell: EditableCell, size: 150 }),
+  // Read-only like every ID column: the Name picker sets the code, and a
+  // typed one left the row's name and unit unfilled.
+  columnHelper.accessor("id", { header: "ID", cell: CbsIdCell, size: 150 }),
   columnHelper.accessor("name", {
     header: "Name",
     cell: CbsSearchSelectCell,

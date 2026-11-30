@@ -490,11 +490,14 @@ export function CbsSearchSelectCell({ row, table }: CellProps) {
   );
 }
 
-export function TakeOffIdReadOnlyCell({
-  getValue,
-}: {
-  getValue: () => unknown;
-}) {
+/**
+ * A row's ID column: its CBS code, read-only. Blank until a Name is chosen —
+ * a new or placeholder row carries a synthetic `__fe-blank-*` id that means
+ * nothing to the user, so it isn't shown. Every section's ID column uses this;
+ * the code comes from the Name picker (or the derived take-off fields), never
+ * from typing in the ID cell.
+ */
+export function CbsIdCell({ getValue }: { getValue: () => unknown }) {
   const raw = getValue() as string;
   const value = isBlankId(raw) ? "" : raw;
   return <span className={readOnlyCellClass}>{value}</span>;

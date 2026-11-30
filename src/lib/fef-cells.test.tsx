@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CellSelect, DisplayEditCell } from "./fef-cells";
+import { CbsIdCell, CellSelect, DisplayEditCell } from "./fef-cells";
 
 /**
  * The grid's display-until-edit cells open their editor on focus. A press
@@ -72,4 +72,43 @@ it("still opens the dropdown when the cell is focused", () => {
     "aria-expanded",
     "true",
   );
+});
+
+describe("CbsIdCell", () => {
+  const id = (value: string) => {
+    const { container } = render(<CbsIdCell getValue={() => value} />);
+    return container.textContent;
+  };
+
+  it("is blank on a new row, before a Name is chosen", () => {
+    expect(id("__fe-blank-6")).toBe("");
+    // A saved row with no code yet, as the server sends it back.
+    expect(id("__fe-blank-loaded-412")).toBe("");
+  });
+
+  it("shows the CBS code once one is chosen", () => {
+    expect(id("052-15-1000-00-L")).toBe("052-15-1000-00-L");
+  });
+
+  it("can't be typed in", () => {
+    render(<CbsIdCell getValue={() => "052-15-1000-00-L"} />);
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("every ID column", () => {
+  it("hides placeholder ids and can't be typed in", async () => {
+    const piping = await import("~/components/Piping/columns");
+    const sets = {
+      "take-off (piping)": piping.takeOffColumns,
+      "craft labor": piping.fieldEstimateColumns,
+      "support labor": piping.supportLaborColumns,
+    };
+    for (const [name, cols] of Object.entries(sets)) {
+      const idCol = cols.find(
+        (c) => (c as { accessorKey?: string }).accessorKey === "id",
+      );
+      expect(idCol?.cell, name).toBe(CbsIdCell);
+    }
+  });
 });

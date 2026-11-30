@@ -12,7 +12,7 @@ import {
   CbsNameCell,
   CbsUomCell,
   ReadOnlyCell,
-  TakeOffIdReadOnlyCell,
+  CbsIdCell,
   DeleteRowCell,
   AreaSelectCell,
   LaborFactorQuantityCell,
@@ -78,7 +78,7 @@ function MaterialsTotalCostCell({
 }
 
 const fieldEstimateColumns: ColumnDef<FefRow, string>[] = [
-  columnHelper.accessor("id", { header: "ID", cell: ReadOnlyCell, size: 150 }),
+  columnHelper.accessor("id", { header: "ID", cell: CbsIdCell, size: 150 }),
   columnHelper.accessor("name", {
     header: "Name",
     cell: CbsNameCell,
@@ -121,7 +121,7 @@ const fieldEstimateColumns: ColumnDef<FefRow, string>[] = [
 const takeOffColumns: ColumnDef<FefRow, string>[] = [
   columnHelper.accessor("id", {
     header: "ID",
-    cell: TakeOffIdReadOnlyCell,
+    cell: CbsIdCell,
     size: 150,
   }),
   columnHelper.accessor("name", {
@@ -370,7 +370,7 @@ function insertColumnsAfter(
 }
 
 const materialsColumns: ColumnDef<FefRow, string>[] = [
-  columnHelper.accessor("id", { header: "ID", cell: ReadOnlyCell, size: 150 }),
+  columnHelper.accessor("id", { header: "ID", cell: CbsIdCell, size: 150 }),
   columnHelper.accessor("name", {
     header: "Name",
     cell: ReadOnlyCell,

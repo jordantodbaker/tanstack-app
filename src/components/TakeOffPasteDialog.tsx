@@ -18,16 +18,7 @@ import {
   type AreaMatchOption,
 } from "~/lib/take-off-paste";
 import { cbsCodeResolveQueryOptions } from "~/utils/cbs";
-
-/** Debounce a fast-changing value so keystrokes don't each fire a query. */
-function useDebouncedValue<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = React.useState(value);
-  React.useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return debounced;
-}
+import { useDebouncedValue } from "~/lib/use-debounced-value";
 
 /**
  * "Paste from Excel" for the Take Off sheet. The user pastes a tab-separated

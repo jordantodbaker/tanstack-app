@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { SearchableMultiSelect } from "./SearchableMultiSelect";
+import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog";
 
 afterEach(cleanup);
 
@@ -97,7 +98,7 @@ describe("SearchableMultiSelect", () => {
     const onChange = vi.fn();
     render(<SearchableMultiSelect values={[]} options={many} onChange={onChange} />);
     fireEvent.click(screen.getByText("-- Select --"));
-    expect(screen.getByText("+20 more — refine your search")).toBeInTheDocument();
+    expect(screen.getByText("+20 more — type to narrow…")).toBeInTheDocument();
   });
 
   describe("async mode (parent-owned search)", () => {
@@ -129,5 +130,34 @@ describe("SearchableMultiSelect", () => {
       fireEvent.click(screen.getByText("-- Select --"));
       expect(screen.getByText("Searching…")).toBeInTheDocument();
     });
+  });
+});
+
+describe("SearchableMultiSelect in a record dialog", () => {
+  it("draws its list outside the dialog's scroll box and toggles without closing either", async () => {
+    // Inside the dialog's overflow-y-auto body the list was clipped at the
+    // dialog's edge; it now sits in a layer of its own the dialog knows about.
+    const onChange = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <Dialog open onOpenChange={onOpenChange}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogTitle>Change</DialogTitle>
+          <SearchableMultiSelect values={[]} options={OPTIONS} onChange={onChange} />
+        </DialogContent>
+      </Dialog>,
+    );
+    fireEvent.click(screen.getByText("▾"));
+    await new Promise((r) => setTimeout(r, 0));
+    const search = screen.getByPlaceholderText("Search…");
+    const dialog = screen.getByText("Change").closest("[role=dialog]")!;
+    expect(dialog.contains(search)).toBe(false);
+
+    const apple = screen.getByText("Apple");
+    fireEvent.pointerDown(apple);
+    fireEvent.click(apple);
+    expect(onChange).toHaveBeenCalledWith(["a"]);
+    expect(screen.queryByPlaceholderText("Search…")).not.toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

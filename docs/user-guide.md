@@ -103,8 +103,12 @@ Working with rows:
   same as Excel, including pasting to and from a spreadsheet. Use this to
   duplicate rows.
 - **Row checkboxes** (left column) mark rows for **Create CVR from Selected**.
-- **Show / Hide Details:** collapses the wide detail columns (ID, Unit, rates,
-  etc.) for a cleaner take-off view.
+- **Column groups:** the chips on the **Columns:** bar show or hide a group of
+  columns. **Reference** (phase, drawing, area name, system, tag) and **Labor
+  Adjustments** (feet above grade, efficiency) also have a band over their
+  headers; click the band to collapse the group. **Labor & Cost** (Sub, Unit,
+  labor factor, hours, rates, Total Cost) starts hidden, so the sheet opens as
+  a lean input view. **+ Column** adds your own columns.
 - **Invalid rows** (started but Total Cost can't be computed) are tinted and
   counted with the ⚠️ badge in the sidebar and on the **Validation** page.
 - **Keyboard navigation:** move between cells like a spreadsheet — **Enter** (or
@@ -133,6 +137,11 @@ The Take Off grid handles bulk edits like Excel:
   bottom-right corner of the selection) downward — copies the top row of the
   selection down through the rest.
 - **Clear — Delete** — empties the writable cells in the selection.
+- **Right-click** a cell for a menu: **Cut**, **Copy**, **Paste**, **Insert
+  rows above / below**, **Delete rows**, and **Clear contents**. Right-clicking
+  inside a selection keeps it, so insert and delete act on as many rows as it
+  spans; right-clicking elsewhere selects that one cell first. It works on
+  dropdown cells (Area, Role, Schedule) too, without opening the dropdown.
 
 **Which columns accept paste / fill / clear:** Description, Notes, Quantity,
 Labor Factor, Area, Role, Schedule, **Name** (CBS item), and **Crew Mix**. Writes
@@ -189,7 +198,12 @@ toolbar are the same on all three, so they are described once here.
 Every one of them lists **cost lines**: an account's own **-0** roll-up row
 and, beneath it, one row per cost type the account carries — **L** labor,
 **S** subcontract, **M** material, **E** equipment, **O** other, **R** rental —
-each with its own code. The letter at the end of a row's code is its cost type,
+each with its own code. The account's sub-accounts sit beside those typed
+lines under the same roll-up, one level in from it: under **012-35-0000-00-0**
+"HO Project Controls*" come **-S** and **-L**, then **012-35-0500-00-L**,
+**012-35-1000-00-0** with its own lines, and so on, in code order. A typed line
+never has rows beneath it, unless its account has no roll-up row; then the
+typed line stands in for it. The letter at the end of a row's code is its cost type,
 and a small colored **chip** beside the code repeats it so the tree scans at a
 glance; the roll-up row has no chip. A typed line carries the account's name
 unchanged, and a roll-up row's name ends in `*` ("Piping*"). An account that

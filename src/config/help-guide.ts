@@ -228,7 +228,7 @@ export const HELP_SECTIONS: HelpSection[] = [
             items: [
               "Rows add themselves — as soon as the last row has a computable Total Cost, a fresh blank row appears beneath it, so there is always somewhere to type.",
               "Row checkboxes in the left column mark rows for Create CVR from Selected.",
-              "Show / Hide Details collapses the wide detail columns (ID, Unit, rates) for a cleaner take-off view.",
+              "The chips on the Columns: bar show or hide a group of columns. Reference (phase, drawing, area name, system, tag) and Labor Adjustments (feet above grade, efficiency) also have a band over their headers — click it to collapse the group. Labor & Cost (Sub, Unit, labor factor, hours, rates, Total Cost) starts hidden, so the sheet opens as a lean input view. + Column adds your own columns.",
               "Invalid rows — started, but Total Cost cannot be computed — are tinted, counted by the sidebar warning badge, and listed on the Validation page.",
               "The toolbar's errors button shows how many rows on the sheet are in that state; click it to filter the grid down to just those rows, and click it again to show everything. Rows keep their real row numbers while filtered, and stay listed as you fix them so nothing disappears from under your cursor mid-edit.",
               "Edits autosave. There is no save button for the estimate.",
@@ -302,6 +302,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "Copy takes every column, including the computed ones (ID, Labor Hours, Total Cost) and the Crew Mix name — so a copied block lands intact in Excel or Google Sheets.",
               "Paste spills right and down. If the pasted block is taller than the sheet, new rows are added automatically.",
               "Fill down also works by dragging the fill handle — the small square at the bottom-right corner of the selection.",
+              "Right-click a cell for a menu: Cut, Copy, Paste, Insert rows above or below, Delete rows, and Clear contents. Right-clicking inside a selection keeps it, so insert and delete act on as many rows as it spans; right-clicking elsewhere selects that one cell first. It works on dropdown cells (Area, Role, Schedule) too, without opening the dropdown.",
             ],
           },
           {
@@ -480,6 +481,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "The Discipline picker works the same way over the workbook's Discipline column, each entry prefixed with the discipline's L1 — its division root — and listed in that order (100 - Civil, 300 - Fabricate Steel, 630 - Piping, …): tick one or more to see only that discipline's codes, with (none) for codes whose cell is blank. It sits first in the toolbar because the other filters are usually asked within one discipline, and it carries into Export Excel like the rest.",
               "While anything is filtering, the toolbar names the filters in force beside the match count — the same words the Excel export prints in its subtitle — and a Clear filters button resets the search and every filter at once. The same button appears under the empty message when a filter leaves nothing to show.",
               "A cost-type filter is strict: only rows of that type survive. A parent that is not of that type is dropped and its matching children are lifted into its place. A plain text search still keeps the parents, because knowing where a hit sits is most of the answer.",
+              'Under an account\'s own "-0" roll-up row sit its typed lines and then its sub-accounts, all one level in and in code order — 012-35-0000-00-L sits beside 012-35-0500-00-L under 012-35-0000-00-0, not above it. A typed line has rows beneath it only when its account has no "-0" row.',
               'Each typed line carries a small chip with its cost-type letter, read off the end of its code; the account\'s own "-0" row has none. Search matches the code, the name, the account description and the unit. Terms are order-free and all required, so "rental pipe" finds "Pipe Shop Third Party Rental"; a code typed without its dashes ("60420") finds its row, which helps when pasting from Excel.',
               "A ?code= link — /project-cost-codes?code=052-15-0500-00-L — opens the page on that account: the tree expands to it, it is selected, and the list scrolls to it. Handy for pointing someone at one code. The detail panel's Copy link button, beside its close button, puts the selected row's link on the clipboard, pointed at the page you are on.",
               "Full screen, in the toolbar, opens the same tree in a new tab with none of the app's navigation around it — no header, no sidebar — so the whole window is the tree. It carries the search, every filter, Hide ungranted parents and the selected row with it, and the tab's own toolbar works as usual from there. Close the tab to come back; the page you left is as you left it.",

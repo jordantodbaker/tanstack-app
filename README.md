@@ -114,6 +114,10 @@ src/components/   UI. Per-domain folders (Cbs/, Changelog/, Piping/, …) plus
                   shared primitives in ui/.
 src/config/       Data that drives the UI: the app registry, disciplines, CBS
                   level colors, the in-app help guide.
+src/server.ts     The server entry: TanStack Start's handler, the reminder
+                  schedule, and (dev only) loading the auth guards whole before
+                  the first request. `start.ts` is bundled for the browser too,
+                  so server-only startup belongs here.
 prisma/           Schema, seeds, and the CBS workbook loader + `data/CBS.xlsx`.
 scripts/          Maintenance jobs run against a database directly.
 ```
@@ -134,6 +138,12 @@ scripts/          Maintenance jobs run against a database directly.
   Prisma. It catches things `tsc` and the production build miss.
 - **Unit tests default to the Node environment.** A component test opts into a
   DOM with `// @vitest-environment happy-dom` at the top of the file.
+- **Unit tests can't see layout.** happy-dom computes no layout and paints
+  nothing, so a dropdown drawn under the grid still passes them; one did, from
+  2026-10-08 to 2026-11-30. After changing the grid, a dropdown, a dialog or
+  page layout, run `node scripts/browser/verify-overlays.mjs` against the dev
+  server. It asks a real browser what is on top, and checks each main page
+  loads without an error. See [scripts/README.md](scripts/README.md).
 
 ## Further reading
 

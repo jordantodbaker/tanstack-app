@@ -55,13 +55,21 @@ const displayEditCellClass =
 const SELECT_CLEAR = "__clear__";
 
 /**
- * Shared `onMouseDown` for a display-until-edit cell: a modifier-click belongs
- * to range selection, so block the focus that would open the editor while
- * letting the event bubble to the row's range handler. A plain click still
- * focuses (and its `onFocus` opens the editor).
+ * Shared `onMouseDown` for a display-until-edit cell: block the focus that
+ * would open the editor when the press isn't a plain left click, while
+ * letting the event bubble to the row's range handler.
+ *
+ * - A modifier-click belongs to range selection.
+ * - A right-click belongs to the grid's context menu. Focusing on it opened a
+ *   dropdown cell's list (Area, Role, Schedule) in place of the menu, and put
+ *   a text cell into editing, which Excel doesn't do either.
+ *
+ * A plain left click still focuses, and its `onFocus` opens the editor.
  */
 function guardRangeModifierMouseDown(e: React.MouseEvent): void {
-  if (e.shiftKey || e.ctrlKey || e.metaKey) e.preventDefault();
+  if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+  }
 }
 
 /**

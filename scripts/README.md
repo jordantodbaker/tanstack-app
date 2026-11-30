@@ -55,6 +55,13 @@ existing record number. Only needed on a restored or migrated database.
 | `check-client-leak.ts`      | `check:client-leak` | Fails if a client-reachable module pulls in Prisma. Run in CI alongside the tests.                      |
 | `verify-trigram-indexes.ts` | —                   | Confirms the `pg_trgm` indexes the search paths depend on exist. Run after provisioning a new database. |
 
+`browser/verify-overlays.mjs` checks what unit tests can't, because their simulated browser never paints. It drives a real Chrome against a running dev server, signed in as the test account. It opens every kind of dropdown and menu on the take-off grid and in a record dialog, and asks the browser what is on top at points across each one. It also loads each main page and fails on an error screen or a console error. It never saves, sorts or picks a grid value. Run it after changing the grid, a dropdown, a dialog or a layout:
+
+```
+node scripts/browser/verify-overlays.mjs
+BROWSER_TEST_BASE_URL=http://localhost:3101 node scripts/browser/verify-overlays.mjs
+```
+
 ## Test data
 
 | Script                  | npm         | What it does                                                            |

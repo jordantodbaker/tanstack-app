@@ -1,9 +1,11 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { prisma } from "../server/db";
 import { projectScopedHandler } from "./users.server";
 import { getLatestVersionId } from "./versions.server";
+import { versionsQueryOptions } from "./versions";
 
 const COOKIE_NAME = "selectedVersionId";
 
@@ -66,9 +68,31 @@ const resolveVersionForProject = createServerFn({ method: "GET" })
  */
 export async function resolveVersionIdForLoader(
   projectId: number | null,
+  queryClient?: QueryClient,
 ): Promise<number | null> {
   if (projectId === null) return null;
   const persisted = await readVersionIdForLoader();
+  // In the browser the project's version list is usually cached already (the
+  // version picker reads it, and nothing expires it but a version mutation),
+  // so answer from it rather than spend a round trip before every take-off,
+  // summary or validation page can start fetching. Same rule as the server:
+  // the persisted version if it is this project's, else the latest. An empty
+  // list goes to the server, which creates the first version.
+  if (queryClient && typeof window !== "undefined") {
+    let versions;
+    try {
+      versions = await queryClient.ensureQueryData(
+        versionsQueryOptions(projectId),
+      );
+    } catch {
+      return null;
+    }
+    if (versions.length > 0) {
+      return versions.some((v) => v.id === persisted)
+        ? persisted
+        : versions[versions.length - 1].id;
+    }
+  }
   try {
     return await resolveVersionForProject({ data: { projectId, persisted } });
   } catch {

@@ -37,7 +37,10 @@ const EMPTY: never[] = [];
 export const Route = createFileRoute("/piping")({
   loader: async ({ context }) => {
     const projectId = await readProjectIdForLoader();
-    const versionId = await resolveVersionIdForLoader(projectId);
+    const versionId = await resolveVersionIdForLoader(
+      projectId,
+      context.queryClient,
+    );
 
     // Field-Estimate-only data — start fetching but don't block first paint.
     // useQuery on the client picks these up when they stream in.
@@ -120,7 +123,7 @@ function PipingPage() {
   const { projectId } = useSelectedProject();
   // Rate resolution is version-scoped, so the grid has to know which revision
   // it is pricing — same scope the loader prefetched with.
-  const { versionId } = useSelectedVersion();
+  const { versionId, isResolved } = useSelectedVersion();
 
   const { data: pipingGroups = EMPTY } = useQuery(pipingGroupsQueryOptions());
   // Already cut to the project's grants on the server.
@@ -130,9 +133,12 @@ function PipingPage() {
       projectId,
     }),
   );
-  const { data: roleData } = useQuery(
-    roleDataQueryOptions({ disciplineId: "piping", projectId, versionId }),
-  );
+  // Held until the version settles, so the first render doesn't fetch the
+  // "no version" rates and miss the loader's prefetch for the real one.
+  const { data: roleData } = useQuery({
+    ...roleDataQueryOptions({ disciplineId: "piping", projectId, versionId }),
+    enabled: isResolved,
+  });
   const { data: crewMixOptions = EMPTY } = useQuery(crewMixDataQueryOptions());
   const { data: pipingFactorData } = useQuery(pipingFactorDataQueryOptions());
 

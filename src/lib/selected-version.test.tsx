@@ -7,7 +7,7 @@ import type { EstimateVersionOption } from "~/utils/versions";
 // Controllable inputs the mocks read on each render.
 const h = vi.hoisted(() => ({
   projectId: null as number | null,
-  versions: [] as EstimateVersionOption[],
+  versions: [] as EstimateVersionOption[] | undefined,
 }));
 
 vi.mock("~/lib/selected-project", () => ({
@@ -88,5 +88,83 @@ describe("SelectedVersionProvider resolution", () => {
     rerender();
     // 10 is still in the list, so the resolver leaves it alone.
     expect(result.current.versionId).toBe(10);
+  });
+});
+
+describe("SelectedVersionProvider isResolved", () => {
+  beforeEach(() => {
+    h.projectId = null;
+    h.versions = [];
+    window.localStorage.clear();
+  });
+
+  it("is false on the first render, before storage is read", () => {
+    h.projectId = 1;
+    h.versions = [version(10, 1)];
+    window.localStorage.setItem("selectedVersionId", "10");
+    const seen: [number | null, boolean][] = [];
+    renderHook(
+      () => {
+        const v = useSelectedVersion();
+        seen.push([v.versionId, v.isResolved]);
+        return v;
+      },
+      { wrapper },
+    );
+    expect(seen[0]).toEqual([null, false]);
+    // Settled straight onto the persisted version: no render ever says
+    // "resolved" with the placeholder null.
+    expect(seen.filter(([, r]) => r)).not.toContainEqual([null, true]);
+    expect(seen.at(-1)).toEqual([10, true]);
+  });
+
+  it("waits for the project's version list", () => {
+    h.projectId = 1;
+    h.versions = undefined;
+    const { result, rerender } = renderHook(() => useSelectedVersion(), {
+      wrapper,
+    });
+    expect(result.current.isResolved).toBe(false);
+    act(() => {
+      h.versions = [version(10, 1), version(11, 2)];
+    });
+    rerender();
+    expect(result.current).toMatchObject({ versionId: 11, isResolved: true });
+  });
+
+  it("is settled with no project, and for a project with no versions", () => {
+    const { result, rerender } = renderHook(() => useSelectedVersion(), {
+      wrapper,
+    });
+    expect(result.current).toMatchObject({ versionId: null, isResolved: true });
+    act(() => {
+      h.projectId = 1;
+      h.versions = [];
+    });
+    rerender();
+    expect(result.current).toMatchObject({ versionId: null, isResolved: true });
+  });
+
+  it("is not settled on a version that belongs to another project", () => {
+    h.projectId = 1;
+    h.versions = [version(10, 1)];
+    const seen: [number | null, boolean][] = [];
+    const { rerender } = renderHook(
+      () => {
+        const v = useSelectedVersion();
+        seen.push([v.versionId, v.isResolved]);
+        return v;
+      },
+      { wrapper },
+    );
+    seen.length = 0;
+    act(() => {
+      h.projectId = 2;
+      h.versions = [version(20, 1)];
+    });
+    rerender();
+    // Version 10 is project 1's: never reported settled while still held.
+    expect(seen).not.toContainEqual([10, true]);
+    expect(seen.at(-1)).toEqual([20, true]);
   });
 });

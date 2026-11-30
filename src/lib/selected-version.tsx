@@ -23,6 +23,14 @@ type SelectedVersionContextValue = {
   versionId: number | null;
   setVersionId: (id: number | null) => void;
   isHydrated: boolean;
+  /**
+   * The selection has settled: storage is read and, for a project, the
+   * version is one of its own (or it has none). Before this `versionId` can
+   * be a placeholder `null`, and a query keyed on it fetches data no one
+   * wants — the piping page fetched its role data twice on every load, once
+   * for "no version", missing the copy the loader prefetched for the real one.
+   */
+  isResolved: boolean;
 };
 
 function readPersisted(): number | null {
@@ -103,9 +111,16 @@ export function SelectedVersionProvider({
     setVersionId(versions[versions.length - 1].id);
   }, [projectId, versions, isHydrated, setVersionId]);
 
+  const isResolved =
+    isHydrated &&
+    (projectId === null ||
+      (versions !== undefined &&
+        (versions.length === 0 ||
+          (versionId !== null && versions.some((v) => v.id === versionId)))));
+
   const value = React.useMemo(
-    () => ({ versionId, setVersionId, isHydrated }),
-    [versionId, setVersionId, isHydrated],
+    () => ({ versionId, setVersionId, isHydrated, isResolved }),
+    [versionId, setVersionId, isHydrated, isResolved],
   );
 
   return (

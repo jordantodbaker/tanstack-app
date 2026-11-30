@@ -16,7 +16,10 @@ import { resolveVersionIdForLoader } from "~/utils/versionCookie";
 export const Route = createFileRoute("/validation")({
   loader: async ({ context }) => {
     const projectId = await readProjectIdForLoader();
-    const versionId = await resolveVersionIdForLoader(projectId);
+    const versionId = await resolveVersionIdForLoader(
+      projectId,
+      context.queryClient,
+    );
     if (projectId !== null) {
       await Promise.all([
         tryPrefetchProjectQuery(

@@ -39,6 +39,14 @@ export type RoleData = {
 };
 
 /**
+ * What `fetchRoleData` sends: `RoleData` without `roleRates`, which is
+ * `resolvedRates` with the source tags dropped. Sending both doubled the
+ * payload (36 KB of rates on a discipline page, 80 KB on the wire for piping);
+ * the query function puts the plain list back.
+ */
+export type RoleDataWire = Omit<RoleData, "roleRates">;
+
+/**
  * Role data for a discipline's Take Off sheet. `disciplineId` filters the
  * Role dropdown so only roles whose `disciplines` array contains it appear;
  * pass `null` to return every role (used by callers that haven't been
@@ -46,7 +54,7 @@ export type RoleData = {
  */
 export const fetchRoleData = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => RoleDataInput.parse(input))
-  .handler(async ({ data }): Promise<RoleData> => {
+  .handler(async ({ data }): Promise<RoleDataWire> => {
     const { disciplineId, projectId, versionId } = data;
     // The project and version rate books are that project's to see; the
     // global roles and rates are any signed-in user's. Both scopes are
@@ -113,7 +121,6 @@ export const fetchRoleData = createServerFn({ method: "GET" })
     return {
       roleOptions: roles.map((r) => r.name),
       scheduleOptions: schedules.map((s) => s.name),
-      roleRates: toPlainRates(resolvedRates),
       resolvedRates,
     };
   });
@@ -141,8 +148,12 @@ export const roleDataQueryOptions = (
   const versionId = scope.versionId ?? null;
   return queryOptions({
     queryKey: qk.roles.data(disciplineId, projectId, versionId),
-    queryFn: () =>
-      fetchRoleData({ data: { disciplineId, projectId, versionId } }),
+    queryFn: async (): Promise<RoleData> => {
+      const wire = await fetchRoleData({
+        data: { disciplineId, projectId, versionId },
+      });
+      return { ...wire, roleRates: toPlainRates(wire.resolvedRates) };
+    },
     staleTime: Infinity,
   });
 };

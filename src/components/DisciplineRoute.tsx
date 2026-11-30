@@ -43,10 +43,12 @@ export function DisciplineRoute({
   const { projectId } = useSelectedProject();
   // Labor rates resolve version → project → global, so the grid has to ask
   // for role data at the scope it is actually pricing.
-  const { versionId } = useSelectedVersion();
-  const { data: roleData } = useQuery(
-    roleDataQueryOptions({ disciplineId, projectId, versionId }),
-  );
+  const { versionId, isResolved } = useSelectedVersion();
+  // Held until the version settles: see `isResolved`.
+  const { data: roleData } = useQuery({
+    ...roleDataQueryOptions({ disciplineId, projectId, versionId }),
+    enabled: isResolved,
+  });
   const roleOptions = roleData?.roleOptions;
   const scheduleOptions = roleData?.scheduleOptions;
   const roleRates = roleData?.roleRates;

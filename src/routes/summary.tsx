@@ -10,7 +10,12 @@ import {
   AccordionContent,
 } from "~/components/ui/accordion";
 import { useSelectedVersion } from "~/lib/selected-version";
-import { projectFefRowTotalsQueryOptions } from "~/utils/projectTotals";
+import {
+  invalidByDisciplineQueryOptions,
+  projectFefRowTotalsQueryOptions,
+} from "~/utils/projectTotals";
+import { snapshotsQueryOptions } from "~/utils/snapshots";
+import { budgetReconciliationQueryOptions } from "~/utils/reporting";
 import { SnapshotsSection } from "~/components/SnapshotsSection";
 import { BudgetSection } from "~/components/BudgetSection";
 import {
@@ -29,8 +34,26 @@ import { resolveVersionIdForLoader } from "~/utils/versionCookie";
 export const Route = createFileRoute("/summary")({
   loader: async ({ context }) => {
     const projectId = await readProjectIdForLoader();
-    const versionId = await resolveVersionIdForLoader(projectId);
+    // What the page and its sidebar ask for once they mount, started now so
+    // it arrives with the totals rather than a round trip after them. Not
+    // awaited, and `prefetchQuery` never rejects: none of it gates the table.
+    // The project's share goes before the version is resolved; it doesn't
+    // need one.
+    if (projectId !== null) {
+      context.queryClient.prefetchQuery(snapshotsQueryOptions(projectId));
+      // The budget section opens on the default baseline.
+      context.queryClient.prefetchQuery(
+        budgetReconciliationQueryOptions(projectId),
+      );
+    }
+    const versionId = await resolveVersionIdForLoader(
+      projectId,
+      context.queryClient,
+    );
     if (versionId !== null) {
+      context.queryClient.prefetchQuery(
+        invalidByDisciplineQueryOptions(versionId),
+      );
       await tryPrefetchProjectQuery(
         context.queryClient.ensureQueryData(
           projectFefRowTotalsQueryOptions(versionId),

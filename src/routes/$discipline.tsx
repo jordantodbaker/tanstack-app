@@ -15,7 +15,10 @@ export const Route = createFileRoute("/$discipline")({
     if (!config?.l1Codes) throw notFound();
 
     const projectId = await readProjectIdForLoader();
-    const versionId = await resolveVersionIdForLoader(projectId);
+    const versionId = await resolveVersionIdForLoader(
+      projectId,
+      context.queryClient,
+    );
 
     // Name-dropdown options (the discipline's CBS codes this project may use,
     // hundreds of rows) — stream in via useQuery instead of blocking first

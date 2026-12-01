@@ -191,6 +191,7 @@ export const disciplinesData: DisciplineData[] = [
     // Electrical) under 450 Basic Site Materials & Methods.
     l1Codes: [
       "400",
+      "441",
       "442",
       "444",
       "449",
@@ -335,6 +336,7 @@ export const disciplinesData: DisciplineData[] = [
       "852",
       "853",
       "854",
+      "855",
     ],
   },
   {

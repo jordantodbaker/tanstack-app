@@ -44,6 +44,11 @@ import {
 } from "./fef-grid/column-widths";
 import { FefTableRow, FillerRows } from "./fef-grid/row";
 import { GridFindBar } from "./fef-grid/find-bar";
+import {
+  CellTooltip,
+  useCellTooltip,
+  type CellTooltipRenderer,
+} from "./fef-grid/cell-tooltip";
 import { useGridOptions } from "./fef-grid/grid-options";
 import { GridHeader } from "./fef-grid/header";
 import { GridContextMenu, SelectionStats } from "./fef-grid/selection-chrome";
@@ -141,6 +146,7 @@ export function FefTableContent({
   columnWidthKey,
   frozenColumnCount = 0,
   frozenThroughColumnId,
+  cellTooltip,
 }: {
   state: FefTableState;
   meta?: FefTableMeta;
@@ -194,6 +200,12 @@ export function FefTableContent({
    * Falls back to `frozenColumnCount` when the column is not currently visible.
    */
   frozenThroughColumnId?: string;
+  /**
+   * A tooltip for a cell the pointer rests on: return what to show, or null
+   * for none. Off unless given. The Craft Labor table uses it to summarize
+   * every row sharing the hovered value.
+   */
+  cellTooltip?: CellTooltipRenderer;
 }) {
   const { data, setData, columnFilters, setColumnFilters } = state;
   const [localPageIndex, setLocalPageIndex] = React.useState(0);
@@ -352,6 +364,7 @@ export function FefTableContent({
   // Reserve room below the pane for the pager and the selection status line,
   // both of which sit outside it.
   const gridMaxHeight = useViewportFillHeight(gridRef, { reserve: 116 });
+  const tooltip = useCellTooltip(cellTooltip !== undefined);
 
   return (
     <div>
@@ -384,6 +397,7 @@ export function FefTableContent({
         className="overflow-auto focus:outline-none"
         onKeyDownCapture={enableRangeEditing ? onGridKeyDown : undefined}
         onPaste={enableRangeEditing ? onGridPaste : undefined}
+        {...tooltip.handlers}
       >
         <table className="w-full border-collapse text-sm">
           <GridHeader
@@ -441,6 +455,14 @@ export function FefTableContent({
         table={table}
         totalCount={serverPagination?.totalCount}
       />
+      {cellTooltip && (
+        <CellTooltip
+          hovered={tooltip.hovered}
+          table={table}
+          rows={data}
+          render={cellTooltip}
+        />
+      )}
       {stats && stats.count > 0 && (
         <SelectionStats stats={stats} fmtStat={fmtStat} />
       )}

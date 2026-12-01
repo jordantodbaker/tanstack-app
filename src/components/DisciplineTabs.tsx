@@ -40,6 +40,7 @@ import { useSelectedVersion } from "~/lib/selected-version";
 import { useFefRowPersistence } from "~/lib/use-fef-row-persistence";
 import { useFefUndo } from "~/lib/use-fef-undo";
 import { SaveIndicator, combineSaveStatus } from "~/components/SaveIndicator";
+import { craftCellSummary } from "~/components/CraftLaborSummary";
 // Loaded on demand: the CVR dialog (its own chunk) only once rows are
 // selected, the paste dialog (and its parser) only on the first click of its
 // button. Neither is part of opening a take-off, and together they are a
@@ -768,6 +769,7 @@ export function DisciplineTabs({
                   state={fieldEstimateState}
                   meta={craftMeta}
                   columns={craftColumns}
+                  cellTooltip={craftCellSummary}
                 />
               </AccordionContent>
             </AccordionItem>

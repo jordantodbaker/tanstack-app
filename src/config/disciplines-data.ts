@@ -68,6 +68,7 @@ export const disciplinesData: DisciplineData[] = [
     label: "Summary",
     items: [
       { label: "Summary", to: "/summary" },
+      { label: "CBS Summary", to: "/cbs-summary" },
       { label: "Basis", to: "/basis" },
       { label: "Validation", to: "/validation" },
     ],

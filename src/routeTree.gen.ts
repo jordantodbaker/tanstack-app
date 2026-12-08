@@ -14,6 +14,7 @@ import { Route as DisciplineRouteImport } from './routes/$discipline'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BasisRouteImport } from './routes/basis'
 import { Route as CbsFullscreenRouteImport } from './routes/cbs-fullscreen'
+import { Route as CbsSummaryRouteImport } from './routes/cbs-summary'
 import { Route as ChangelogRouteImport } from './routes/changelog'
 import { Route as CodeUsageRouteImport } from './routes/code-usage'
 import { Route as DashboardRouteImport } from './routes/dashboard'
@@ -70,6 +71,11 @@ const BasisRoute = BasisRouteImport.update({
 const CbsFullscreenRoute = CbsFullscreenRouteImport.update({
   id: '/cbs-fullscreen',
   path: '/cbs-fullscreen',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CbsSummaryRoute = CbsSummaryRouteImport.update({
+  id: '/cbs-summary',
+  path: '/cbs-summary',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChangelogRoute = ChangelogRouteImport.update({
@@ -239,6 +245,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRouteWithChildren
   '/basis': typeof BasisRoute
   '/cbs-fullscreen': typeof CbsFullscreenRoute
+  '/cbs-summary': typeof CbsSummaryRoute
   '/changelog': typeof ChangelogRoute
   '/code-usage': typeof CodeUsageRoute
   '/dashboard': typeof DashboardRoute
@@ -278,6 +285,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRouteWithChildren
   '/basis': typeof BasisRoute
   '/cbs-fullscreen': typeof CbsFullscreenRoute
+  '/cbs-summary': typeof CbsSummaryRoute
   '/changelog': typeof ChangelogRoute
   '/code-usage': typeof CodeUsageRoute
   '/dashboard': typeof DashboardRoute
@@ -318,6 +326,7 @@ export interface FileRoutesById {
   '/admin': typeof AdminRouteWithChildren
   '/basis': typeof BasisRoute
   '/cbs-fullscreen': typeof CbsFullscreenRoute
+  '/cbs-summary': typeof CbsSummaryRoute
   '/changelog': typeof ChangelogRoute
   '/code-usage': typeof CodeUsageRoute
   '/dashboard': typeof DashboardRoute
@@ -359,6 +368,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/basis'
     | '/cbs-fullscreen'
+    | '/cbs-summary'
     | '/changelog'
     | '/code-usage'
     | '/dashboard'
@@ -398,6 +408,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/basis'
     | '/cbs-fullscreen'
+    | '/cbs-summary'
     | '/changelog'
     | '/code-usage'
     | '/dashboard'
@@ -437,6 +448,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/basis'
     | '/cbs-fullscreen'
+    | '/cbs-summary'
     | '/changelog'
     | '/code-usage'
     | '/dashboard'
@@ -477,6 +489,7 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRouteWithChildren
   BasisRoute: typeof BasisRoute
   CbsFullscreenRoute: typeof CbsFullscreenRoute
+  CbsSummaryRoute: typeof CbsSummaryRoute
   ChangelogRoute: typeof ChangelogRoute
   CodeUsageRoute: typeof CodeUsageRoute
   DashboardRoute: typeof DashboardRoute
@@ -533,6 +546,13 @@ declare module '@tanstack/react-router' {
       path: '/cbs-fullscreen'
       fullPath: '/cbs-fullscreen'
       preLoaderRoute: typeof CbsFullscreenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cbs-summary': {
+      id: '/cbs-summary'
+      path: '/cbs-summary'
+      fullPath: '/cbs-summary'
+      preLoaderRoute: typeof CbsSummaryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/changelog': {
@@ -802,6 +822,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRouteWithChildren,
   BasisRoute: BasisRoute,
   CbsFullscreenRoute: CbsFullscreenRoute,
+  CbsSummaryRoute: CbsSummaryRoute,
   ChangelogRoute: ChangelogRoute,
   CodeUsageRoute: CodeUsageRoute,
   DashboardRoute: DashboardRoute,

@@ -64,6 +64,10 @@ export const qk = {
   // line items, so its totals and invalid-row counts are independent.
   projectFefRowTotals: (versionId: number | null) =>
     ["projectFefRowTotals", versionId] as const,
+  /** CBS Summary's per-code figures. Deliberately under `projectFefRowTotals`
+   *  so the saves that invalidate a version's totals refresh it by prefix. */
+  cbsRollup: (versionId: number | null) =>
+    ["projectFefRowTotals", versionId, "cbsRollup"] as const,
   invalidByDiscipline: (versionId: number | null) =>
     ["invalidByDiscipline", versionId] as const,
   reporting: {

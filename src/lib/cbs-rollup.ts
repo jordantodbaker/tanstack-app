@@ -1,0 +1,283 @@
+import {
+  buildCbsTree,
+  cbsWithoutLeafContext,
+  parseCbsDisplayCode,
+  type CbsTreeItem,
+  type CbsTreeNode,
+} from "./cbs-tree";
+
+/**
+ * The estimate summarized along the CBS: every code an estimate version books
+ * to, hung in the same color-by-level tree as the other CBS pages, with each
+ * row carrying its own figures plus everything beneath it.
+ *
+ * Pricing follows `accumulateProjectTotals` (the Summary page) so the two
+ * pages agree on what a row is worth:
+ *
+ *   - Take Off and Support Labor rows contribute labor — hours × rate — and
+ *     hours.
+ *   - Materials rows contribute material — quantity × unit cost.
+ *   - Quantity is the Take Off quantity. A Materials row prices its quantity
+ *     but does not add it, because a material line usually buys what a take-off
+ *     line installs and the same LF would otherwise count twice in the parent.
+ *
+ * Quantities only add up within one unit of measure, so they are carried per
+ * UOM and a parent whose children mix units says so instead of summing feet
+ * with each.
+ *
+ * No React, no Prisma — shared by the server read and the page.
+ */
+
+/** One row's or one subtree's figures. */
+export type CbsAmounts = {
+  laborHours: number;
+  labor: number;
+  material: number;
+  /** Take Off quantity by unit of measure. "" is a row with no unit set. */
+  quantities: Record<string, number>;
+  /** Estimate rows counted in. */
+  rows: number;
+};
+
+/** The FefRow columns this module reads. */
+export type CbsEstimateLine = {
+  cbsCode: string | null;
+  section: string;
+  quantity: string;
+  laborHours: string;
+  laborRate: string;
+  materialCost: string;
+  unit: string;
+};
+
+export function emptyCbsAmounts(): CbsAmounts {
+  return { laborHours: 0, labor: 0, material: 0, quantities: {}, rows: 0 };
+}
+
+export function cbsAmountsTotal(a: CbsAmounts): number {
+  return a.labor + a.material;
+}
+
+function addInto(target: CbsAmounts, add: CbsAmounts, uomFallback = "") {
+  target.laborHours += add.laborHours;
+  target.labor += add.labor;
+  target.material += add.material;
+  target.rows += add.rows;
+  for (const [uom, q] of Object.entries(add.quantities)) {
+    const key = uom || uomFallback;
+    target.quantities[key] = (target.quantities[key] ?? 0) + q;
+  }
+}
+
+const num = (s: string) => {
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : NaN;
+};
+
+/** One estimate row's contribution, priced as the Summary prices it. */
+function priceLine(r: CbsEstimateLine): CbsAmounts {
+  const a = emptyCbsAmounts();
+  a.rows = 1;
+  const qty = num(r.quantity);
+  const hours = num(r.laborHours);
+  const rate = num(r.laborRate);
+  if (r.section === "TAKE_OFF" || r.section === "SUPPORT_LABOR") {
+    if (Number.isFinite(hours) && hours > 0) {
+      a.laborHours = hours;
+      if (Number.isFinite(rate)) a.labor = hours * rate;
+    }
+  }
+  if (r.section === "TAKE_OFF" && Number.isFinite(qty) && qty > 0) {
+    a.quantities[r.unit.trim()] = qty;
+  }
+  if (r.section === "MATERIALS") {
+    const cost = num(r.materialCost);
+    if (Number.isFinite(qty) && Number.isFinite(cost)) a.material = qty * cost;
+  }
+  return a;
+}
+
+/** Whether a row holds anything worth summarizing — blank template rows don't. */
+function hasFigures(a: CbsAmounts): boolean {
+  return (
+    a.laborHours !== 0 ||
+    a.labor !== 0 ||
+    a.material !== 0 ||
+    Object.keys(a.quantities).length > 0
+  );
+}
+
+/**
+ * Sums an estimate version's rows by CBS code. Rows with no code go to
+ * `uncoded` so the page's grand total still matches the Summary. Rows with
+ * nothing priced and no quantity are skipped: every sheet carries blank
+ * template rows, and counting them would make "rows" meaningless.
+ */
+export function accumulateCbsAmounts(lines: readonly CbsEstimateLine[]): {
+  byCode: Record<string, CbsAmounts>;
+  uncoded: CbsAmounts;
+} {
+  const byCode: Record<string, CbsAmounts> = {};
+  const uncoded = emptyCbsAmounts();
+  for (const line of lines) {
+    const priced = priceLine(line);
+    if (!hasFigures(priced)) continue;
+    const code = (line.cbsCode ?? "").trim();
+    if (!code) {
+      addInto(uncoded, priced);
+      continue;
+    }
+    addInto((byCode[code] ??= emptyCbsAmounts()), priced);
+  }
+  return { byCode, uncoded };
+}
+
+/** `XXX-YY-ZZWW-VV-T` — the shape the tree can place by its segments. */
+const DISPLAY_CODE = /^[0-9A-Z]{3}-[0-9A-Z]{2}-[0-9A-Z]{4}-[0-9A-Z]{2}-[0-9A-Z]$/;
+
+export function isPlaceableCbsCode(code: string): boolean {
+  return DISPLAY_CODE.test(code);
+}
+
+/** A tree row on this page: a catalog row, or a booked code the catalog lacks. */
+export type CbsRollupItem = CbsTreeItem & {
+  /** Booked to by the estimate but not a CBS dictionary row. */
+  notInCbs?: boolean;
+};
+
+/**
+ * The rows to build the tree from: the catalog rows the estimate books to and
+ * their ancestors (`catalog`), plus a stand-in for each booked code the
+ * catalog does not hold, so its dollars still land under the right parent.
+ * The tree places a stand-in by its segments like any other row.
+ *
+ * A booked code that is not even shaped like a display code cannot be placed,
+ * and is returned in `unplaced` for the page to list on its own.
+ */
+export function cbsRollupItems(
+  catalog: readonly CbsTreeItem[],
+  bookedCodes: readonly string[],
+): { items: CbsRollupItem[]; unplaced: string[] } {
+  const have = new Set(catalog.map((c) => c.displayCode));
+  const booked = new Set(bookedCodes);
+  // An ancestor pulled in only for shape: a typed summary whose "-0" roll-up
+  // is also here would sit as an empty leaf beside it. Same rule as the
+  // Project Cost Code List; the flag is dropped again afterwards.
+  const kept = cbsWithoutLeafContext(
+    catalog.map((c) => ({ ...c, context: !booked.has(c.displayCode) })),
+  ).map(({ context: _context, ...rest }) => rest as CbsRollupItem);
+
+  const unplaced: string[] = [];
+  let nextId = -1;
+  for (const code of bookedCodes) {
+    if (have.has(code)) continue;
+    if (!isPlaceableCbsCode(code)) {
+      unplaced.push(code);
+      continue;
+    }
+    kept.push({
+      id: nextId--,
+      ...parseCbsDisplayCode(code),
+      displayCode: code,
+      name: "Not in the CBS dictionary",
+      accountDescription: "",
+      uom: "",
+      notInCbs: true,
+    });
+  }
+  return { items: kept, unplaced: unplaced.sort() };
+}
+
+/** A tree node's own figures and its subtree's. */
+export type CbsRollup = {
+  /** Booked to this code directly; null when nothing is. */
+  own: CbsAmounts | null;
+  /** This code and everything beneath it. */
+  total: CbsAmounts;
+};
+
+/**
+ * Rolls `byCode` up a built tree, keyed by `pathKey`. Walks whatever tree it
+ * is given — pass the filtered tree and a parent totals only what is shown.
+ *
+ * A row booked with no unit of measure takes its code's UOM, so a take-off
+ * line that never had a unit typed still sums with its siblings.
+ */
+export function rollupCbsTree<T extends CbsTreeItem>(
+  nodes: readonly CbsTreeNode<T>[],
+  byCode: Readonly<Record<string, CbsAmounts>>,
+): Map<string, CbsRollup> {
+  const out = new Map<string, CbsRollup>();
+  const walk = (node: CbsTreeNode<T>): CbsAmounts => {
+    const total = emptyCbsAmounts();
+    // A code the catalog carries twice gets a "#id" path key on the second
+    // copy; the figures belong to the first only, or they would count twice.
+    // A parent kept only because its children match a filter is not itself
+    // shown as a match, so its own bookings stay out of the filtered total.
+    const own =
+      node.pathKey === node.item.displayCode && !node.unmatched
+        ? (byCode[node.item.displayCode] ?? null)
+        : null;
+    if (own) addInto(total, own, node.item.uom);
+    for (const child of node.children) addInto(total, walk(child));
+    out.set(node.pathKey, { own, total });
+    return total;
+  };
+  for (const n of nodes) walk(n);
+  return out;
+}
+
+/** Drops every node whose subtree books nothing. */
+export function pruneEmptyCbsNodes<T extends CbsTreeItem>(
+  nodes: readonly CbsTreeNode<T>[],
+  rollup: ReadonlyMap<string, CbsRollup>,
+): CbsTreeNode<T>[] {
+  const out: CbsTreeNode<T>[] = [];
+  for (const n of nodes) {
+    if ((rollup.get(n.pathKey)?.total.rows ?? 0) === 0) continue;
+    const children = pruneEmptyCbsNodes(n.children, rollup);
+    out.push(children.length === n.children.length ? n : { ...n, children });
+  }
+  return out;
+}
+
+/** The tree, rolled up, with empty branches removed. */
+export function buildCbsRollupTree(
+  items: readonly CbsRollupItem[],
+  byCode: Readonly<Record<string, CbsAmounts>>,
+): CbsTreeNode<CbsRollupItem>[] {
+  const nodes = buildCbsTree(items);
+  return pruneEmptyCbsNodes(nodes, rollupCbsTree(nodes, byCode));
+}
+
+/** Sums a list of subtrees — the grand total over the roots shown. */
+export function sumCbsAmounts(list: readonly CbsAmounts[]): CbsAmounts {
+  const total = emptyCbsAmounts();
+  for (const a of list) addInto(total, a);
+  return total;
+}
+
+/**
+ * How a quantity column reads: one figure with its unit when the subtree uses
+ * one unit, otherwise "Mixed" with the per-unit breakdown for a tooltip.
+ */
+export function describeCbsQuantity(
+  quantities: Readonly<Record<string, number>>,
+  format: (n: number) => string,
+): { value: string; uom: string; title?: string } {
+  const entries = Object.entries(quantities).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  if (entries.length === 0) return { value: "", uom: "" };
+  if (entries.length === 1) {
+    const [uom, q] = entries[0];
+    return { value: format(q), uom };
+  }
+  return {
+    value: "Mixed",
+    uom: `${entries.length} UOM`,
+    title: entries
+      .map(([uom, q]) => `${format(q)} ${uom || "(no unit)"}`)
+      .join("\n"),
+  };
+}

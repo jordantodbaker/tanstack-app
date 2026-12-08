@@ -59,6 +59,7 @@ const CbsRow = React.memo(function CbsRow({
   onSelect,
   color,
   leading,
+  trailing,
 }: {
   node: CbsTreeNode;
   hasChildren: boolean;
@@ -69,6 +70,8 @@ const CbsRow = React.memo(function CbsRow({
   color: CbsLevelColor;
   /** Optional control rendered between the chevron and the code (Setup's checkbox). */
   leading?: React.ReactNode;
+  /** Replaces the UOM at the right of the row (CBS Summary's figures). */
+  trailing?: React.ReactNode;
 }) {
   const { item } = node;
   const label = item.name || item.accountDescription || item.displayCode;
@@ -136,10 +139,14 @@ const CbsRow = React.memo(function CbsRow({
         </span>
       )}
       <span className="truncate font-medium">{label}</span>
-      {item.uom && (
-        <span className="ml-auto shrink-0 font-mono text-[11px] opacity-70">
-          {item.uom}
-        </span>
+      {trailing !== undefined ? (
+        <span className="ml-auto flex shrink-0 items-center">{trailing}</span>
+      ) : (
+        item.uom && (
+          <span className="ml-auto shrink-0 font-mono text-[11px] opacity-70">
+            {item.uom}
+          </span>
+        )
       )}
     </div>
   );
@@ -253,6 +260,8 @@ export function CbsTreePanel({
   onToggle,
   onSelect,
   renderLeading,
+  renderTrailing,
+  trailingHeader,
   emptyMessage,
   emptyAction,
   scrollToKey = null,
@@ -273,6 +282,12 @@ export function CbsTreePanel({
   onToggle: (key: string) => void;
   onSelect?: (node: CbsTreeNode) => void;
   renderLeading?: (node: CbsTreeNode) => React.ReactNode;
+  /**
+   * Columns at the right of each row, in place of the UOM. Pair with
+   * `trailingHeader`, laid out to the same widths, so the header lines up.
+   */
+  renderTrailing?: (node: CbsTreeNode) => React.ReactNode;
+  trailingHeader?: React.ReactNode;
   emptyMessage: string;
   /** Shown under the empty message — a Clear filters button, typically. */
   emptyAction?: React.ReactNode;
@@ -336,7 +351,13 @@ export function CbsTreePanel({
         }}
       >
         CBS code &amp; name
-        <span className="ml-auto opacity-80">UOM</span>
+        {trailingHeader !== undefined ? (
+          <span className="ml-auto flex shrink-0 items-center">
+            {trailingHeader}
+          </span>
+        ) : (
+          <span className="ml-auto opacity-80">UOM</span>
+        )}
       </div>
       {children}
       {flat.length === 0 ? (
@@ -386,6 +407,7 @@ export function CbsTreePanel({
                     onSelect={onSelect}
                     color={cbsColorForLevel(node.level)}
                     leading={renderLeading?.(node)}
+                    trailing={renderTrailing?.(node)}
                   />
                 </div>
               );

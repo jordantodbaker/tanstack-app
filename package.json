@@ -18,6 +18,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "seed-test": "tsx prisma/seed-test.ts",
     "backfill-numbers": "tsx prisma/backfill-number-sequences.ts",
+    "seed:demo-projects": "tsx scripts/seed-demo-projects.ts",
     "cbs:import": "tsx scripts/import-cbs.ts",
     "cbs:import-legacy": "tsx scripts/import-cbs-legacy.ts",
     "cbs:release": "tsx scripts/cbs-release.ts",

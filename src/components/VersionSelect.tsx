@@ -18,7 +18,7 @@ import { MutationDialog } from "~/components/MutationDialog";
 import { VersionActionsMenu } from "~/components/VersionActionsMenu";
 
 /** Display label for a version: "v3" or "v3 — as-bid". */
-function versionLabel(v: EstimateVersionOption): string {
+export function versionLabel(v: EstimateVersionOption): string {
   return v.name.trim() ? `v${v.versionNumber} — ${v.name}` : `v${v.versionNumber}`;
 }
 

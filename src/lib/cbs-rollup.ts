@@ -232,13 +232,7 @@ export function pruneEmptyCbsNodes<T extends CbsTreeItem>(
   nodes: readonly CbsTreeNode<T>[],
   rollup: ReadonlyMap<string, CbsRollup>,
 ): CbsTreeNode<T>[] {
-  const out: CbsTreeNode<T>[] = [];
-  for (const n of nodes) {
-    if ((rollup.get(n.pathKey)?.total.rows ?? 0) === 0) continue;
-    const children = pruneEmptyCbsNodes(n.children, rollup);
-    out.push(children.length === n.children.length ? n : { ...n, children });
-  }
-  return out;
+  return pruneCbsNodes(nodes, (n) => (rollup.get(n.pathKey)?.total.rows ?? 0) > 0);
 }
 
 /** The tree, rolled up, with empty branches removed. */
@@ -280,4 +274,130 @@ export function describeCbsQuantity(
       .map(([uom, q]) => `${format(q)} ${uom || "(no unit)"}`)
       .join("\n"),
   };
+}
+
+/* ------------------------------------------------------------------------ */
+/* Comparing two estimate versions                                          */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * The rows for a tree that shows two versions at once: every row either
+ * version needs, once per code. Catalog rows are shared, so only stand-ins can
+ * collide; they are renumbered so the tree's ids stay unique.
+ */
+export function mergeCbsRollupItems(
+  ...lists: readonly (readonly CbsRollupItem[])[]
+): CbsRollupItem[] {
+  const seen = new Set<string>();
+  const out: CbsRollupItem[] = [];
+  let nextId = -1;
+  for (const list of lists) {
+    for (const item of list) {
+      if (seen.has(item.displayCode)) continue;
+      seen.add(item.displayCode);
+      out.push(item.notInCbs ? { ...item, id: nextId-- } : item);
+    }
+  }
+  return out;
+}
+
+function pruneCbsNodes<T extends CbsTreeItem>(
+  nodes: readonly CbsTreeNode<T>[],
+  keep: (n: CbsTreeNode<T>) => boolean,
+): CbsTreeNode<T>[] {
+  const out: CbsTreeNode<T>[] = [];
+  for (const n of nodes) {
+    if (!keep(n)) continue;
+    const children = pruneCbsNodes(n.children, keep);
+    // Reuse the node only if no child changed: a grandchild pruned deeper
+    // down leaves the count alone but still replaces the child.
+    const same =
+      children.length === n.children.length &&
+      children.every((c, i) => c === n.children[i]);
+    out.push(same ? n : { ...n, children });
+  }
+  return out;
+}
+
+/** The tree for a comparison: branches either version books to. */
+export function buildCbsCompareTree(
+  items: readonly CbsRollupItem[],
+  current: Readonly<Record<string, CbsAmounts>>,
+  baseline: Readonly<Record<string, CbsAmounts>>,
+): CbsTreeNode<CbsRollupItem>[] {
+  const nodes = buildCbsTree(items);
+  const cur = rollupCbsTree(nodes, current);
+  const base = rollupCbsTree(nodes, baseline);
+  return pruneCbsNodes(
+    nodes,
+    (n) =>
+      (cur.get(n.pathKey)?.total.rows ?? 0) > 0 ||
+      (base.get(n.pathKey)?.total.rows ?? 0) > 0,
+  );
+}
+
+/** Below a cent, or a hundredth of an hour or unit, is rounding, not change. */
+const EPS = 0.005;
+const differs = (a: number, b: number) => Math.abs(a - b) > EPS;
+
+/** Whether two sets of figures differ in hours, dollars or any quantity. */
+export function cbsAmountsDiffer(
+  a: CbsAmounts | null | undefined,
+  b: CbsAmounts | null | undefined,
+): boolean {
+  const x = a ?? emptyCbsAmounts();
+  const y = b ?? emptyCbsAmounts();
+  if (
+    differs(x.laborHours, y.laborHours) ||
+    differs(x.labor, y.labor) ||
+    differs(x.material, y.material)
+  ) {
+    return true;
+  }
+  const uoms = new Set([
+    ...Object.keys(x.quantities),
+    ...Object.keys(y.quantities),
+  ]);
+  for (const u of uoms) {
+    if (differs(x.quantities[u] ?? 0, y.quantities[u] ?? 0)) return true;
+  }
+  return false;
+}
+
+export type CbsChangeStatus = "added" | "removed" | "changed" | "same";
+
+/** How a row's subtree moved between the baseline and the current version. */
+export function cbsChangeStatus(
+  current: CbsAmounts | null | undefined,
+  baseline: CbsAmounts | null | undefined,
+): CbsChangeStatus {
+  const now = current?.rows ?? 0;
+  const was = baseline?.rows ?? 0;
+  if (now > 0 && was === 0) return "added";
+  if (now === 0 && was > 0) return "removed";
+  return cbsAmountsDiffer(current, baseline) ? "changed" : "same";
+}
+
+/**
+ * Keeps only the branches where something moved. Judged on each code's own
+ * bookings rather than subtree totals, so a division whose children shifted
+ * by equal and opposite amounts still opens onto the shift.
+ */
+export function pruneUnchangedCbsNodes<T extends CbsTreeItem>(
+  nodes: readonly CbsTreeNode<T>[],
+  current: Readonly<Record<string, CbsAmounts>>,
+  baseline: Readonly<Record<string, CbsAmounts>>,
+): CbsTreeNode<T>[] {
+  const changed = new Map<string, boolean>();
+  const walk = (n: CbsTreeNode<T>): boolean => {
+    // Same rule as the rollup: a duplicate path key carries no figures.
+    const code = n.item.displayCode;
+    let any =
+      n.pathKey === code && cbsAmountsDiffer(current[code], baseline[code]);
+    for (const c of n.children) any = walk(c) || any;
+    changed.set(n.pathKey, any);
+    return any;
+  };
+  for (const n of nodes) walk(n);
+  return pruneCbsNodes(nodes, (n) => changed.get(n.pathKey) ?? false);
 }

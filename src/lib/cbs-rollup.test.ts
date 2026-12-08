@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   accumulateCbsAmounts,
+  buildCbsCompareTree,
   buildCbsRollupTree,
+  cbsChangeStatus,
+  mergeCbsRollupItems,
+  pruneUnchangedCbsNodes,
   cbsAmountsTotal,
   cbsRollupItems,
   describeCbsQuantity,
@@ -148,5 +152,96 @@ describe("describeCbsQuantity", () => {
     const mixed = describeCbsQuantity({ LF: 3, CY: 2 }, f);
     expect(mixed.value).toBe("Mixed");
     expect(mixed.title).toBe("2 CY\n3 LF");
+  });
+});
+
+describe("comparing versions", () => {
+  const codesOf = (nodes: ReturnType<typeof buildCbsCompareTree>) => {
+    const out: string[] = [];
+    const walk = (list: typeof nodes) =>
+      list.forEach((n) => {
+        out.push(n.item.displayCode);
+        walk(n.children);
+      });
+    walk(nodes);
+    return out;
+  };
+
+  const base = accumulateCbsAmounts([
+    line("150-05-1000-00-L", { quantity: "100", laborHours: "10", laborRate: "80" }),
+    line("150-05-2000-00-L", { quantity: "50", laborHours: "5", laborRate: "80" }),
+  ]).byCode;
+  const cur = accumulateCbsAmounts([
+    line("150-05-1000-00-L", { quantity: "100", laborHours: "10", laborRate: "80" }),
+    line("141-00-0000-00-M", { section: "MATERIALS", quantity: "2", materialCost: "10" }),
+  ]).byCode;
+
+  it("keeps branches booked in either version", () => {
+    const codes = codesOf(buildCbsCompareTree(catalog, cur, base));
+    expect(codes).toContain("150-05-2000-00-L"); // removed
+    expect(codes).toContain("141-00-0000-00-M"); // added
+  });
+
+  it("names how a row moved", () => {
+    const nodes = buildCbsCompareTree(catalog, cur, base);
+    const now = rollupCbsTree(nodes, cur);
+    const was = rollupCbsTree(nodes, base);
+    const status = (code: string) =>
+      cbsChangeStatus(now.get(code)?.total, was.get(code)?.total);
+    expect(status("150-05-1000-00-L")).toBe("same");
+    expect(status("150-05-2000-00-L")).toBe("removed");
+    expect(status("141-00-0000-00-M")).toBe("added");
+    expect(status("100-00-0000-00-0")).toBe("changed");
+  });
+
+  it("prunes to what moved, by each code's own bookings", () => {
+    const nodes = buildCbsCompareTree(catalog, cur, base);
+    const codes = codesOf(pruneUnchangedCbsNodes(nodes, cur, base));
+    expect(codes).not.toContain("150-05-1000-00-L");
+    expect(codes).toContain("150-05-2000-00-L");
+    expect(codes).toContain("100-00-0000-00-0");
+  });
+
+  it("finds offsetting moves a subtree total hides", () => {
+    const a = accumulateCbsAmounts([
+      line("150-05-1000-00-L", { laborHours: "10", laborRate: "80" }),
+      line("150-05-2000-00-L", { laborHours: "5", laborRate: "80" }),
+    ]).byCode;
+    const b = accumulateCbsAmounts([
+      line("150-05-1000-00-L", { laborHours: "5", laborRate: "80" }),
+      line("150-05-2000-00-L", { laborHours: "10", laborRate: "80" }),
+    ]).byCode;
+    const nodes = buildCbsCompareTree(catalog, a, b);
+    expect(codesOf(pruneUnchangedCbsNodes(nodes, a, b))).toContain(
+      "150-05-2000-00-L",
+    );
+  });
+
+  it("merges two versions' rows once per code, renumbering stand-ins", () => {
+    const x = cbsRollupItems(catalog, ["150-05-3000-00-L"]).items;
+    const y = cbsRollupItems(catalog, ["150-05-4000-00-L", "150-05-3000-00-L"]).items;
+    const merged = mergeCbsRollupItems(x, y);
+    const codes = merged.map((i) => i.displayCode);
+    expect(new Set(codes).size).toBe(codes.length);
+    const ids = merged.map((i) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("pruning deep branches", () => {
+  it("drops an empty grandchild even when its parent stays", () => {
+    // Civil → Earthwork → Excavation → {Mass (booked), Trench (empty)}
+    const { byCode } = accumulateCbsAmounts([
+      line("150-05-1000-00-L", { laborHours: "1", laborRate: "10" }),
+    ]);
+    const codes: string[] = [];
+    const walk = (list: ReturnType<typeof buildCbsRollupTree>) =>
+      list.forEach((n) => {
+        codes.push(n.item.displayCode);
+        walk(n.children);
+      });
+    walk(buildCbsRollupTree(catalog, byCode));
+    expect(codes).toContain("150-05-1000-00-L");
+    expect(codes).not.toContain("150-05-2000-00-L");
   });
 });

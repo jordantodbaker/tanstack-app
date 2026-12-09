@@ -2,6 +2,7 @@
  * Which nodes to open — the path keys behind "expand all" and the color
  * legend's L0…L5 buttons.
  */
+import { flattenCbsTree } from "./flatten";
 import { type CbsTreeNode } from "./types";
 
 /**
@@ -14,32 +15,16 @@ export function collectKeysToLevel(
   nodes: CbsTreeNode[],
   level: number,
 ): string[] {
-  const keys: string[] = [];
-  const walk = (list: CbsTreeNode[]) => {
-    for (const n of list) {
-      // A node at or past the target stays shut, and nothing under it can be
-      // visible, so there is no reason to walk into it.
-      if (n.children.length > 0 && n.level < level) {
-        keys.push(n.pathKey);
-        walk(n.children);
-      }
-    }
-  };
-  walk(nodes);
-  return keys;
+  // A node at or past the target stays shut, and nothing under it can be
+  // visible, so there is no reason to walk into it.
+  return flattenCbsTree(nodes, (n) => n.level < level)
+    .filter((n) => n.children.length > 0 && n.level < level)
+    .map((n) => n.pathKey);
 }
 
 /** Path keys of every node that has children — for "Expand all". */
 export function collectExpandableKeys(nodes: CbsTreeNode[]): string[] {
-  const keys: string[] = [];
-  const walk = (list: CbsTreeNode[]) => {
-    for (const n of list) {
-      if (n.children.length > 0) {
-        keys.push(n.pathKey);
-        walk(n.children);
-      }
-    }
-  };
-  walk(nodes);
-  return keys;
+  return flattenCbsTree(nodes)
+    .filter((n) => n.children.length > 0)
+    .map((n) => n.pathKey);
 }

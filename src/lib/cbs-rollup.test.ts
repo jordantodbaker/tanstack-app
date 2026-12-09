@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   accumulateCbsAmounts,
-  buildCbsCompareTree,
   buildCbsRollupTree,
+  cbsMoved,
+  cbsAmountsOutsideTree,
+  sumCbsRoots,
   cbsChangeStatus,
   mergeCbsRollupItems,
   pruneUnchangedCbsNodes,
@@ -12,7 +14,16 @@ import {
   rollupCbsTree,
   type CbsEstimateLine,
 } from "./cbs-rollup";
-import { parseCbsDisplayCode, type CbsTreeItem } from "./cbs-tree";
+import {
+  flattenCbsTree,
+  parseCbsDisplayCode,
+  type CbsTreeItem,
+  type CbsTreeNode,
+} from "./cbs-tree";
+
+/** Every code in a tree, in display order. */
+const codesOf = (nodes: readonly CbsTreeNode[]) =>
+  flattenCbsTree(nodes).map((n) => n.item.displayCode);
 
 let id = 1;
 const item = (displayCode: string, name: string, uom = ""): CbsTreeItem => ({
@@ -94,9 +105,23 @@ describe("accumulateCbsAmounts", () => {
 
 describe("rollupCbsTree", () => {
   const { byCode } = accumulateCbsAmounts([
-    line("150-05-1000-00-L", { quantity: "100", laborHours: "10", laborRate: "80" }),
-    line("150-05-2000-00-L", { quantity: "50", laborHours: "5", laborRate: "80", unit: "LF" }),
-    line("150-05-2000-00-L", { quantity: "25", laborHours: "5", laborRate: "80", unit: "LF" }),
+    line("150-05-1000-00-L", {
+      quantity: "100",
+      laborHours: "10",
+      laborRate: "80",
+    }),
+    line("150-05-2000-00-L", {
+      quantity: "50",
+      laborHours: "5",
+      laborRate: "80",
+      unit: "LF",
+    }),
+    line("150-05-2000-00-L", {
+      quantity: "25",
+      laborHours: "5",
+      laborRate: "80",
+      unit: "LF",
+    }),
   ]);
 
   it("totals each row's subtree onto the row", () => {
@@ -108,20 +133,17 @@ describe("rollupCbsTree", () => {
     expect(civil.total.rows).toBe(3);
     expect(civil.own).toBeNull();
     // A row with no unit takes its code's UOM.
-    expect(rollup.get("150-05-1000-00-L")!.total.quantities).toEqual({ CY: 100 });
-    expect(rollup.get("150-05-2000-00-L")!.total.quantities).toEqual({ LF: 75 });
+    expect(rollup.get("150-05-1000-00-L")!.total.quantities).toEqual({
+      CY: 100,
+    });
+    expect(rollup.get("150-05-2000-00-L")!.total.quantities).toEqual({
+      LF: 75,
+    });
     expect(civil.total.quantities).toEqual({ CY: 100, LF: 75 });
   });
 
   it("drops branches the estimate does not book to", () => {
-    const nodes = buildCbsRollupTree(catalog, byCode);
-    const codes: string[] = [];
-    const walk = (list: typeof nodes) =>
-      list.forEach((n) => {
-        codes.push(n.item.displayCode);
-        walk(n.children);
-      });
-    walk(nodes);
+    const codes = codesOf(buildCbsRollupTree(catalog, byCode));
     expect(codes).not.toContain("141-00-0000-00-M");
     expect(codes).toContain("150-05-2000-00-L");
   });
@@ -148,7 +170,10 @@ describe("describeCbsQuantity", () => {
   const f = (n: number) => String(n);
   it("shows one unit plainly and mixed units as Mixed", () => {
     expect(describeCbsQuantity({}, f)).toEqual({ value: "", uom: "" });
-    expect(describeCbsQuantity({ LF: 3 }, f)).toEqual({ value: "3", uom: "LF" });
+    expect(describeCbsQuantity({ LF: 3 }, f)).toEqual({
+      value: "3",
+      uom: "LF",
+    });
     const mixed = describeCbsQuantity({ LF: 3, CY: 2 }, f);
     expect(mixed.value).toBe("Mixed");
     expect(mixed.title).toBe("2 CY\n3 LF");
@@ -156,34 +181,39 @@ describe("describeCbsQuantity", () => {
 });
 
 describe("comparing versions", () => {
-  const codesOf = (nodes: ReturnType<typeof buildCbsCompareTree>) => {
-    const out: string[] = [];
-    const walk = (list: typeof nodes) =>
-      list.forEach((n) => {
-        out.push(n.item.displayCode);
-        walk(n.children);
-      });
-    walk(nodes);
-    return out;
-  };
-
   const base = accumulateCbsAmounts([
-    line("150-05-1000-00-L", { quantity: "100", laborHours: "10", laborRate: "80" }),
-    line("150-05-2000-00-L", { quantity: "50", laborHours: "5", laborRate: "80" }),
+    line("150-05-1000-00-L", {
+      quantity: "100",
+      laborHours: "10",
+      laborRate: "80",
+    }),
+    line("150-05-2000-00-L", {
+      quantity: "50",
+      laborHours: "5",
+      laborRate: "80",
+    }),
   ]).byCode;
   const cur = accumulateCbsAmounts([
-    line("150-05-1000-00-L", { quantity: "100", laborHours: "10", laborRate: "80" }),
-    line("141-00-0000-00-M", { section: "MATERIALS", quantity: "2", materialCost: "10" }),
+    line("150-05-1000-00-L", {
+      quantity: "100",
+      laborHours: "10",
+      laborRate: "80",
+    }),
+    line("141-00-0000-00-M", {
+      section: "MATERIALS",
+      quantity: "2",
+      materialCost: "10",
+    }),
   ]).byCode;
 
   it("keeps branches booked in either version", () => {
-    const codes = codesOf(buildCbsCompareTree(catalog, cur, base));
+    const codes = codesOf(buildCbsRollupTree(catalog, cur, base));
     expect(codes).toContain("150-05-2000-00-L"); // removed
     expect(codes).toContain("141-00-0000-00-M"); // added
   });
 
   it("names how a row moved", () => {
-    const nodes = buildCbsCompareTree(catalog, cur, base);
+    const nodes = buildCbsRollupTree(catalog, cur, base);
     const now = rollupCbsTree(nodes, cur);
     const was = rollupCbsTree(nodes, base);
     const status = (code: string) =>
@@ -195,7 +225,7 @@ describe("comparing versions", () => {
   });
 
   it("prunes to what moved, by each code's own bookings", () => {
-    const nodes = buildCbsCompareTree(catalog, cur, base);
+    const nodes = buildCbsRollupTree(catalog, cur, base);
     const codes = codesOf(pruneUnchangedCbsNodes(nodes, cur, base));
     expect(codes).not.toContain("150-05-1000-00-L");
     expect(codes).toContain("150-05-2000-00-L");
@@ -211,7 +241,7 @@ describe("comparing versions", () => {
       line("150-05-1000-00-L", { laborHours: "5", laborRate: "80" }),
       line("150-05-2000-00-L", { laborHours: "10", laborRate: "80" }),
     ]).byCode;
-    const nodes = buildCbsCompareTree(catalog, a, b);
+    const nodes = buildCbsRollupTree(catalog, a, b);
     expect(codesOf(pruneUnchangedCbsNodes(nodes, a, b))).toContain(
       "150-05-2000-00-L",
     );
@@ -219,7 +249,10 @@ describe("comparing versions", () => {
 
   it("merges two versions' rows once per code, renumbering stand-ins", () => {
     const x = cbsRollupItems(catalog, ["150-05-3000-00-L"]).items;
-    const y = cbsRollupItems(catalog, ["150-05-4000-00-L", "150-05-3000-00-L"]).items;
+    const y = cbsRollupItems(catalog, [
+      "150-05-4000-00-L",
+      "150-05-3000-00-L",
+    ]).items;
     const merged = mergeCbsRollupItems(x, y);
     const codes = merged.map((i) => i.displayCode);
     expect(new Set(codes).size).toBe(codes.length);
@@ -234,14 +267,37 @@ describe("pruning deep branches", () => {
     const { byCode } = accumulateCbsAmounts([
       line("150-05-1000-00-L", { laborHours: "1", laborRate: "10" }),
     ]);
-    const codes: string[] = [];
-    const walk = (list: ReturnType<typeof buildCbsRollupTree>) =>
-      list.forEach((n) => {
-        codes.push(n.item.displayCode);
-        walk(n.children);
-      });
-    walk(buildCbsRollupTree(catalog, byCode));
+    const codes = codesOf(buildCbsRollupTree(catalog, byCode));
     expect(codes).toContain("150-05-1000-00-L");
     expect(codes).not.toContain("150-05-2000-00-L");
+  });
+});
+
+describe("cbsMoved", () => {
+  it("treats sub-cent differences as rounding", () => {
+    expect(cbsMoved(0.004)).toBe(false);
+    expect(cbsMoved(-0.004)).toBe(false);
+    expect(cbsMoved(0.01)).toBe(true);
+    expect(cbsMoved(-12)).toBe(true);
+  });
+});
+
+describe("totals over a tree", () => {
+  const { byCode, uncoded } = accumulateCbsAmounts([
+    line("150-05-1000-00-L", { laborHours: "10", laborRate: "80" }),
+    line("150-05-9000-00-L", { laborHours: "1", laborRate: "50" }), // not in the catalog
+    line("", { laborHours: "2", laborRate: "25" }),
+  ]);
+  const nodes = buildCbsRollupTree(catalog, byCode);
+
+  it("sums the roots shown", () => {
+    const total = sumCbsRoots(nodes, rollupCbsTree(nodes, byCode));
+    expect(total.labor).toBe(800);
+  });
+
+  it("counts uncoded rows and codes the tree lacks as outside it", () => {
+    const outside = cbsAmountsOutsideTree(nodes, byCode, uncoded);
+    expect(outside.labor).toBe(50 + 50);
+    expect(outside.rows).toBe(2);
   });
 });

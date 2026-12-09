@@ -11,16 +11,12 @@ import {
   type EstimateVersionOption,
 } from "~/utils/versions";
 import { fmtDate } from "~/lib/csv-export";
+import { versionLabel } from "~/lib/versions";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Labeled } from "~/components/ui/form-helpers";
 import { MutationDialog } from "~/components/MutationDialog";
 import { VersionActionsMenu } from "~/components/VersionActionsMenu";
-
-/** Display label for a version: "v3" or "v3 — as-bid". */
-export function versionLabel(v: EstimateVersionOption): string {
-  return v.name.trim() ? `v${v.versionNumber} — ${v.name}` : `v${v.versionNumber}`;
-}
 
 /**
  * Estimate-version picker — sits next to the project selector. Selecting a

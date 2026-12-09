@@ -12,6 +12,8 @@
  *   cbs/filter     what a view filters BY, asked one row at a time
  *   cbs/prune      applying a filter to a built tree
  *   cbs/expansion  which nodes to open
+ *   cbs/flatten    the depth-first walk the others build on
+ *   cbs/rollup-plan  Setup edits once a branch is tracked at its parent
  *
  * Re-exported by name rather than with `export *`: the group shares a few
  * internals across module boundaries (the segment constants, `lineage`,
@@ -96,3 +98,17 @@ export {
 export { cbsTreeWithParents, filterCbsTree, pruneCbsTree } from "./cbs/prune";
 
 export { collectKeysToLevel, collectExpandableKeys } from "./cbs/expansion";
+
+export { flattenCbsTree } from "./cbs/flatten";
+
+export {
+  applyCbsGrantDelta,
+  coveredCbsIds,
+  foldedCbsItems,
+  isEmptyCbsGrantDelta,
+  planCbsRollUp,
+  planCbsToggle,
+  planCbsUnroll,
+  uncoveredBookedCbsIds,
+  type CbsGrantDelta,
+} from "./cbs/rollup-plan";

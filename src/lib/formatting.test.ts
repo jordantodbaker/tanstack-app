@@ -10,6 +10,9 @@ import {
   formatMoney,
   formatRatio,
   formatSignedCurrency,
+  formatSignedNumber,
+  formatSignedWholeCurrency,
+  formatWholeCurrency,
   indexTone,
 } from "./formatting";
 
@@ -187,5 +190,22 @@ describe("percent formatters", () => {
   it("formatShare is the part over the whole, 0% of nothing", () => {
     expect(formatShare(1, 4)).toBe("25.0%");
     expect(formatShare(5, 0)).toBe("0.0%");
+  });
+});
+
+describe("whole-dollar and signed formatting", () => {
+  it("formats whole dollars with the sign before the $", () => {
+    expect(formatWholeCurrency(1234.6)).toBe("$1,235");
+    expect(formatWholeCurrency(-40)).toBe("-$40");
+    expect(formatWholeCurrency(0)).toBe("$0");
+    expect(formatWholeCurrency(NaN)).toBe("$0");
+  });
+  it("adds + to positive deltas", () => {
+    expect(formatSignedWholeCurrency(1500)).toBe("+$1,500");
+    expect(formatSignedWholeCurrency(-1500)).toBe("-$1,500");
+    expect(formatSignedWholeCurrency(0)).toBe("$0");
+    expect(formatSignedNumber(12.34, 1)).toBe("+12.3");
+    expect(formatSignedNumber(-3)).toBe("-3");
+    expect(formatSignedNumber(0)).toBe("0");
   });
 });

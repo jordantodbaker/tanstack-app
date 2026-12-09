@@ -45,6 +45,27 @@ export function formatNumber(n: number, maxDigits = 0): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: maxDigits });
 }
 
+/** As `formatNumber`, with "+" on positives: "+1,234.5", "-3", "0". */
+export function formatSignedNumber(n: number, maxDigits = 0): string {
+  return `${n > 0 ? "+" : ""}${formatNumber(n, maxDigits)}`;
+}
+
+/**
+ * Whole-dollar currency for dense tables, where cents are noise: "$1,235",
+ * "-$40", and "$0" for zero / NaN / Infinity — the sign placed as
+ * `formatCurrency` places it.
+ */
+export function formatWholeCurrency(n: number): string {
+  if (!Number.isFinite(n) || n === 0) return "$0";
+  return `${n < 0 ? "-" : ""}$${formatNumber(Math.abs(n))}`;
+}
+
+/** As `formatWholeCurrency`, with "+" on positives — for Δ columns. */
+export function formatSignedWholeCurrency(n: number): string {
+  if (!Number.isFinite(n) || n === 0) return "$0";
+  return `${n > 0 ? "+" : ""}${formatWholeCurrency(n)}`;
+}
+
 /**
  * A value that is already a percentage: 12.345 → "12.3%". Non-finite → "—".
  */

@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import {
   CBS_COST_TYPES,
   cbsIsBackbone,
+  flattenCbsTree,
   type CbsTreeItem,
   type CbsTreeNode,
 } from "~/lib/cbs-tree";
@@ -31,17 +32,7 @@ export function flattenVisibleCbsNodes<T extends CbsTreeItem>(
   expanded: Set<string>,
   forceExpand: boolean,
 ): CbsTreeNode<T>[] {
-  const out: CbsTreeNode<T>[] = [];
-  const walk = (list: CbsTreeNode<T>[]) => {
-    for (const n of list) {
-      out.push(n);
-      if (n.children.length > 0 && (forceExpand || expanded.has(n.pathKey))) {
-        walk(n.children);
-      }
-    }
-  };
-  walk(nodes);
-  return out;
+  return flattenCbsTree(nodes, (n) => forceExpand || expanded.has(n.pathKey));
 }
 
 /**

@@ -288,6 +288,10 @@ model Project {
   comments           Comment[]
   reminderLogs       ReminderLog[]
   allowedFefCbsItems CbsItem[]          @relation("ProjectAllowedFefCbsItems")
+  /// Granted codes the project tracks at that level: everything beneath one
+  /// is folded into it and left ungranted (Setup → roll up). Always a subset
+  /// of `allowedFefCbsItems`; the Setup page keeps the two in step.
+  rolledUpCbsItems   CbsItem[]          @relation("ProjectRolledUpCbsItems")
   fefRows            FefRow[]
   areas              Area[]
   subcontractors     Subcontractor[]    @relation("ProjectSubcontractors")
@@ -1393,6 +1397,7 @@ model CbsItem {
   description        String?
   displayDescription String?
   allowedInProjects  Project[] @relation("ProjectAllowedFefCbsItems")
+  rolledUpInProjects Project[] @relation("ProjectRolledUpCbsItems")
 
   // Hot path: discipline routes filter by `l1 IN (...)` on every load.
   @@index([l1])

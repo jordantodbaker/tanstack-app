@@ -174,6 +174,8 @@ export const qk = {
       ["allowedFefCbsItemIds", projectId] as const,
     allowedCbsL1Codes: (projectId: number) =>
       ["allowedCbsL1Codes", projectId] as const,
+    rolledUpCbsItemIds: (projectId: number) =>
+      ["rolledUpCbsItemIds", projectId] as const,
   },
 
   // ── Take-off reference data ──────────────────────────────────────────────

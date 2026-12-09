@@ -38,6 +38,17 @@ vi.mock("~/lib/selected-project", () => ({
   }),
 }));
 
+// The estimate figures come from the app's selected version; fix it to the
+// one whose figures each test seeds.
+vi.mock("~/lib/selected-version", () => ({
+  useSelectedVersion: () => ({
+    versionId: 7,
+    setVersionId: vi.fn(),
+    isHydrated: true,
+    isResolved: true,
+  }),
+}));
+
 // The project picker fetches the project list; it's not what's under test.
 vi.mock("~/components/ProjectSelect", () => ({
   ProjectSelect: () => null,
@@ -52,6 +63,7 @@ vi.mock("~/utils/setup", async (importOriginal) => ({
 import { Route } from "./setup";
 import {
   allowedFefCbsItemIdsQueryOptions,
+  rolledUpCbsItemIdsQueryOptions,
   updateAllowedFefCbsItems,
 } from "~/utils/setup";
 import {
@@ -61,6 +73,9 @@ import {
   type CbsTreeRow,
 } from "~/utils/cbs";
 import { qk } from "~/lib/query-keys";
+import { cbsRollupQueryOptions, type CbsRollupData } from "~/utils/cbsRollup";
+import { versionsQueryOptions } from "~/utils/versions";
+import { emptyCbsAmounts, type CbsAmounts } from "~/lib/cbs-rollup";
 import { parseCbsDisplayCode, type CbsTreeItem } from "~/lib/cbs-tree";
 
 type SetupItem = CbsTreeRow;
@@ -143,10 +158,45 @@ function detail(
   };
 }
 
-function renderSetup(allowedIds: number[], catalog: CbsTreeRow[] = CATALOG) {
+/** No estimate rows: the tree shows no figures but each code's UOM. */
+const NO_FIGURES: CbsRollupData = {
+  items: [],
+  byCode: {},
+  uncoded: emptyCbsAmounts(),
+  unplaced: [],
+};
+
+const amounts = (over: Partial<CbsAmounts>): CbsAmounts => ({
+  ...emptyCbsAmounts(),
+  rows: 1,
+  ...over,
+});
+
+/** The roll-up half of a save that changes grants alone. */
+const NO_ROLLUPS = { addRollupIds: [], removeRollupIds: [] };
+
+function renderSetup(
+  allowedIds: number[],
+  catalog: CbsTreeRow[] = CATALOG,
+  figures: CbsRollupData = NO_FIGURES,
+  rolledUpIds: number[] = [],
+) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(versionsQueryOptions(1).queryKey, [
+    {
+      id: 7,
+      versionNumber: 2,
+      name: "",
+      description: "",
+      parentVersionId: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      ratesFrozenAt: null,
+    },
+  ]);
+  qc.setQueryData(cbsRollupQueryOptions(7).queryKey, figures);
   qc.setQueryData(cbsCatalogQueryOptions().queryKey, catalog);
   qc.setQueryData(allowedFefCbsItemIdsQueryOptions(1).queryKey, allowedIds);
+  qc.setQueryData(rolledUpCbsItemIdsQueryOptions(1).queryKey, rolledUpIds);
   for (const row of catalog) {
     qc.setQueryData(
       cbsItemDetailQueryOptions(row.id).queryKey,
@@ -193,7 +243,7 @@ describe("Setup page, a level picked while filtering", () => {
     fireEvent.click(checkbox("Topsoil"));
     await waitFor(() =>
       expect(updateAllowedFefCbsItems).toHaveBeenCalledWith({
-        data: { projectId: 1, addIds: [topsoil.id], removeIds: [] },
+        data: { projectId: 1, addIds: [topsoil.id], removeIds: [], ...NO_ROLLUPS },
       }),
     );
   });
@@ -272,6 +322,7 @@ describe("Setup page", () => {
           projectId: 1,
           addIds: [civil.id, shop.id, earthwork.id],
           removeIds: [],
+          ...NO_ROLLUPS,
         },
       }),
     );
@@ -308,6 +359,7 @@ describe("Setup page", () => {
           projectId: 1,
           addIds: [],
           removeIds: [civil.id, shop.id, earthwork.id, topsoil.id],
+          ...NO_ROLLUPS,
         },
       }),
     );
@@ -483,8 +535,166 @@ describe("Setup filters", () => {
           projectId: 1,
           addIds: [WELDING[4].id],
           removeIds: [],
+          ...NO_ROLLUPS,
         },
       }),
     );
+  });
+});
+
+describe("Setup page, estimate figures", () => {
+  const row = (name: string) =>
+    within(screen.getByRole("tree"))
+      .getByText(name)
+      .closest('[role="treeitem"]') as HTMLElement;
+
+  const figures: CbsRollupData = {
+    ...NO_FIGURES,
+    byCode: {
+      [topsoil.displayCode]: amounts({
+        laborHours: 10,
+        labor: 1000,
+        material: 250,
+        quantities: { CY: 40 },
+      }),
+      // Retired, so not in Setup's tree: counted outside it.
+      [retired.displayCode]: amounts({ laborHours: 2, labor: 200 }),
+    },
+    uncoded: amounts({ laborHours: 1, labor: 50 }),
+  };
+
+  it("rolls each booked row up onto its parents", () => {
+    renderSetup([], CATALOG, figures);
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(within(row("Topsoil")).getByText("$1,250")).toBeInTheDocument();
+    expect(within(row("Topsoil")).getByText("40")).toBeInTheDocument();
+    expect(within(row("Civil")).getByText("$1,250")).toBeInTheDocument();
+  });
+
+  it("leaves unbooked rows blank but for the code's UOM", () => {
+    renderSetup([], CATALOG, figures);
+    const piping = row("Piping");
+    expect(within(piping).getByText("LS")).toBeInTheDocument();
+    expect(within(piping).queryByText(/\$/)).toBeNull();
+  });
+
+  it("totals the estimate, and says what no row here holds", () => {
+    renderSetup([], CATALOG, figures);
+    expect(screen.getByText(/Estimate total \$1,500/)).toBeInTheDocument();
+    expect(screen.getByText(/2 estimate rows in v2/)).toBeInTheDocument();
+  });
+
+  it("re-totals what a filter leaves", async () => {
+    renderSetup([], CATALOG, figures);
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "piping" },
+    });
+    expect(await screen.findByText(/Shown total \$0/)).toBeInTheDocument();
+  });
+
+  it("shows the plain tree when the version has no figures yet", () => {
+    renderSetup([]);
+    expect(within(row("Piping")).getByText("LS")).toBeInTheDocument();
+    expect(screen.queryByText(/estimate rows in/)).toBeNull();
+  });
+});
+
+describe("Setup page, roll-ups", () => {
+  const saved = (data: Record<string, unknown>) =>
+    waitFor(() =>
+      expect(updateAllowedFefCbsItems).toHaveBeenCalledWith({
+        data: { projectId: 1, ...data },
+      }),
+    );
+  // The rows under test sit below the collapsed roots.
+  const open = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  const rollUp = (name: string) =>
+    screen.getByRole("button", { name: `Roll up ${name}` });
+
+  const booked: CbsRollupData = {
+    ...NO_FIGURES,
+    byCode: { [topsoil.displayCode]: amounts({ labor: 100 }) },
+  };
+
+  it("grants the parent and folds in the granted codes beneath it", async () => {
+    renderSetup([topsoil.id]);
+    open();
+    fireEvent.click(rollUp("Civil Shop Materials"));
+    // Asserted before the save settles: its refetch has no server here.
+    expect(checkbox("Civil Shop Materials")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByText("1 selected · 1 rolled up")).toBeInTheDocument();
+    const folded = screen.getByRole("checkbox", {
+      name: "Topsoil is rolled up into 101-00-0000-00-0",
+    });
+    expect(folded).toBeDisabled();
+    expect(folded).toHaveAttribute("aria-checked", "true");
+    await saved({
+      addIds: [shop.id],
+      removeIds: [topsoil.id],
+      addRollupIds: [shop.id],
+      removeRollupIds: [],
+    });
+  });
+
+  it("absorbs a roll-up further down the branch", async () => {
+    renderSetup([earthwork.id], CATALOG, NO_FIGURES, [earthwork.id]);
+    open();
+    fireEvent.click(rollUp("Civil Shop Materials"));
+    await saved({
+      addIds: [shop.id],
+      removeIds: [earthwork.id],
+      addRollupIds: [shop.id],
+      removeRollupIds: [earthwork.id],
+    });
+  });
+
+  it("never grants a folded code when an ancestor is ticked", async () => {
+    renderSetup([shop.id], CATALOG, NO_FIGURES, [shop.id]);
+    expect(checkbox("Civil")).toHaveAttribute("aria-checked", "mixed");
+    fireEvent.click(checkbox("Civil"));
+    await saved({ addIds: [civil.id], removeIds: [], ...NO_ROLLUPS });
+  });
+
+  it("drops the roll-up with the grant when the parent is unticked", async () => {
+    renderSetup([shop.id], CATALOG, NO_FIGURES, [shop.id]);
+    open();
+    fireEvent.click(checkbox("Civil Shop Materials"));
+    await saved({
+      addIds: [],
+      removeIds: [shop.id],
+      addRollupIds: [],
+      removeRollupIds: [shop.id],
+    });
+  });
+
+  it("undoing a roll-up grants back the codes the estimate books to", async () => {
+    renderSetup([shop.id], CATALOG, booked, [shop.id]);
+    open();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Undo roll-up of Civil Shop Materials" }),
+    );
+    await saved({
+      addIds: [topsoil.id],
+      removeIds: [],
+      addRollupIds: [],
+      removeRollupIds: [shop.id],
+    });
+  });
+
+  it("flags booked codes the project doesn't grant, and grants them", async () => {
+    renderSetup([], CATALOG, booked);
+    expect(screen.getByText(/estimate books to is not/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Grant it" }));
+    expect(screen.queryByText(/estimate books to is not/)).toBeNull();
+    await saved({ addIds: [topsoil.id], removeIds: [], ...NO_ROLLUPS });
+  });
+
+  it("does not flag a booked code a roll-up covers", () => {
+    renderSetup([shop.id], CATALOG, booked, [shop.id]);
+    expect(screen.queryByText(/estimate books to/)).toBeNull();
   });
 });

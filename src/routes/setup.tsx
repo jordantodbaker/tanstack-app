@@ -2,21 +2,30 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { qk } from "~/lib/query-keys";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Settings } from "lucide-react";
+import { AlertTriangle, FoldVertical, Settings } from "lucide-react";
 import { LoadMask } from "~/components/LoadMask";
 import {
   allowedFefCbsItemIdsQueryOptions,
+  rolledUpCbsItemIdsQueryOptions,
   updateAllowedFefCbsItems,
 } from "~/utils/setup";
 import { cbsCatalogQueryOptions, type CbsTreeRow } from "~/utils/cbs";
 import { currentUserQueryOptions, hasAtLeastRole } from "~/utils/users";
 import {
+  applyCbsGrantDelta,
   buildCbsTree,
   cbsIsActive,
   computeCbsSelectionCounts,
+  coveredCbsIds,
   filterCbsTree,
-  getNodeSelectionState,
+  flattenCbsTree,
+  foldedCbsItems,
+  planCbsRollUp,
+  planCbsToggle,
+  planCbsUnroll,
   selectionStateFromCounts,
+  uncoveredBookedCbsIds,
+  type CbsGrantDelta,
   type CbsTreeNode,
 } from "~/lib/cbs-tree";
 import {
@@ -32,7 +41,26 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Button } from "~/components/ui/button";
 import { ProjectSelect } from "~/components/ProjectSelect";
 import { useSelectedProject } from "~/lib/selected-project";
+import { useSelectedVersion } from "~/lib/selected-version";
 import { logger } from "~/lib/logger";
+import {
+  cbsAmountsOutsideTree,
+  cbsAmountsTotal,
+  rollupCbsTree,
+  sumCbsRoots,
+} from "~/lib/cbs-rollup";
+import { formatNumber, formatWholeCurrency } from "~/lib/formatting";
+import { versionShortLabel } from "~/lib/versions";
+import { cbsRollupQueryOptions } from "~/utils/cbsRollup";
+import { versionsQueryOptions } from "~/utils/versions";
+import {
+  COLS,
+  CatalogUomCells,
+  Figures,
+  TrailingHeader,
+} from "~/components/Cbs/CbsRollupFigures";
+import { CbsRollupTotalsBar } from "~/components/Cbs/CbsRollupTotalsBar";
+import { VersionPicker } from "~/components/VersionPicker";
 
 export const Route = createFileRoute("/setup")({
   // Setup configures project-level allow-lists — admin-only. Non-admins are
@@ -71,7 +99,7 @@ function SetupPage() {
   const tree = React.useMemo(() => buildCbsTree(items), [items]);
 
   return (
-    <main className="p-4 max-w-7xl">
+    <main className="p-4 max-w-[100rem]">
       <h1 className="text-2xl font-bold mb-4 flex items-center gap-2">
         <Settings className="size-7" />
         Setup
@@ -118,15 +146,16 @@ function CbsTreeEditorLoader({
   items: CbsTreeRow[];
 }) {
   const allowedQuery = useQuery(allowedFefCbsItemIdsQueryOptions(projectId));
-  if (catalogError || allowedQuery.isError) {
+  const rolledUpQuery = useQuery(rolledUpCbsItemIdsQueryOptions(projectId));
+  if (catalogError || allowedQuery.isError || rolledUpQuery.isError) {
     return (
       <div className="text-sm text-red-600">
         Failed to load {catalogError ? "the CBS" : "allowed items"}.
       </div>
     );
   }
-  // Both at once, so neither waits on the other.
-  if (catalogPending || allowedQuery.isPending) {
+  // All at once, so none waits on another.
+  if (catalogPending || allowedQuery.isPending || rolledUpQuery.isPending) {
     return (
       <div className="relative min-h-64">
         <LoadMask label="Loading the CBS…" />
@@ -139,24 +168,31 @@ function CbsTreeEditorLoader({
       tree={tree}
       items={items}
       initialAllowedIds={allowedQuery.data ?? []}
+      initialRolledUpIds={rolledUpQuery.data ?? []}
     />
   );
 }
+
+type GrantState = { granted: Set<number>; rolledUp: Set<number> };
 
 function CbsTreeEditor({
   projectId,
   tree,
   items,
   initialAllowedIds,
+  initialRolledUpIds,
 }: {
   projectId: number;
   tree: CbsTreeNode[];
   items: CbsTreeRow[];
   initialAllowedIds: number[];
+  initialRolledUpIds: number[];
 }) {
-  const [selectedIds, setSelectedIds] = React.useState<Set<number>>(
-    () => new Set(initialAllowedIds),
-  );
+  const [grants, setGrants] = React.useState<GrantState>(() => ({
+    granted: new Set(initialAllowedIds),
+    rolledUp: new Set(initialRolledUpIds),
+  }));
+  const selectedIds = grants.granted;
   const [selected, setSelected] = React.useState<CbsTreeNode | null>(null);
   // Every CBS tree filters the same way, except that Status and Row Type
   // belong to the Dictionary alone: Setup grants codes rather than reporting
@@ -170,11 +206,12 @@ function CbsTreeEditor({
 
   const queryClient = useQueryClient();
   const mutation = useMutation({
-    mutationFn: (vars: { addIds: number[]; removeIds: number[] }) =>
-      updateAllowedFefCbsItems({
-        data: { projectId, addIds: vars.addIds, removeIds: vars.removeIds },
-      }),
+    mutationFn: (delta: CbsGrantDelta) =>
+      updateAllowedFefCbsItems({ data: { projectId, ...delta } }),
     onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: qk.setup.rolledUpCbsItemIds(projectId),
+      });
       queryClient.invalidateQueries({
         queryKey: qk.cbs.itemsByL1FilteredAll(),
       });
@@ -218,38 +255,141 @@ function CbsTreeEditor({
     [shownNodes, expanded, forceOpen],
   );
 
+  // The estimate summarized onto the tree: each row's own bookings plus
+  // everything beneath it, from the version picked above the tree (the app's
+  // selected version — the project's latest unless changed). Optional: the
+  // tree is fully usable before, or without, it.
+  const { versionId, setVersionId } = useSelectedVersion();
+  const { data: versions = [] } = useQuery(versionsQueryOptions(projectId));
+  const figuresQuery = useQuery(cbsRollupQueryOptions(versionId));
+  const figures = figuresQuery.data ?? null;
+  const figuresVersion = versions.find((v) => v.id === versionId) ?? null;
+  // Over the rows shown, so a filter re-totals the parents it keeps.
+  const rollup = React.useMemo(
+    () => (figures ? rollupCbsTree(shownNodes, figures.byCode) : null),
+    [figures, shownNodes],
+  );
+  const shownTotal = React.useMemo(
+    () => (rollup ? sumCbsRoots(shownNodes, rollup) : null),
+    [rollup, shownNodes],
+  );
+  // Against the whole active tree: rows on no code, a retired code or one
+  // the CBS doesn't hold have no row here to sit on.
+  const outside = React.useMemo(
+    () =>
+      figures
+        ? cbsAmountsOutsideTree(tree, figures.byCode, figures.uncoded)
+        : null,
+    [figures, tree],
+  );
+  const renderFigures = React.useCallback(
+    (node: CbsTreeNode) => {
+      const r = rollup?.get(node.pathKey);
+      return r && r.total.rows > 0 ? (
+        <Figures rollup={r} />
+      ) : (
+        <CatalogUomCells uom={node.item.uom} />
+      );
+    },
+    [rollup],
+  );
+
   const totalSelected = selectedIds.size;
 
-  // The selection as of the last click, not the last render, so rapid clicks
-  // each diff against the one before. Not read out of a state updater: React
+  // Codes beneath a rolled-up one, which it covers; the checkboxes count them
+  // as ticked, so a rolled-up branch reads as fully granted.
+  const folded = React.useMemo(
+    () => foldedCbsItems(tree, grants.rolledUp),
+    [tree, grants.rolledUp],
+  );
+  const covered = React.useMemo(
+    () => coveredCbsIds(grants.granted, folded),
+    [grants.granted, folded],
+  );
+  // Roll-ups plan over the whole branch: a filtered node lists only the
+  // descendants the filter kept, and the hidden ones must fold too.
+  const fullNodes = React.useMemo(
+    () => new Map(flattenCbsTree(tree).map((n) => [n.pathKey, n])),
+    [tree],
+  );
+  // Codes the figures' version books rows to.
+  const bookedIds = React.useMemo(() => {
+    const ids = new Set<number>();
+    if (!figures) return ids;
+    for (const item of items) {
+      if ((figures.byCode[item.displayCode]?.rows ?? 0) > 0) ids.add(item.id);
+    }
+    return ids;
+  }, [figures, items]);
+  const uncoveredBooked = React.useMemo(
+    () => uncoveredBookedCbsIds(tree, bookedIds, covered),
+    [tree, bookedIds, covered],
+  );
+
+  // The grants as of the last click, not the last render, so rapid clicks
+  // each plan against the one before. Not read out of a state updater: React
   // may run an updater later, at render, and the save below then saw an empty
   // delta and was skipped while the box showed ticked.
-  const latestIds = React.useRef(selectedIds);
+  const latest = React.useRef(grants);
   const { mutate } = mutation;
-  const toggleNode = React.useCallback(
-    (node: CbsTreeNode) => {
-      const prev = latestIds.current;
-      const ids = node.descendantItemIds;
-      const uncheck = getNodeSelectionState(node, prev) === "checked";
-      const addIds = uncheck ? [] : ids.filter((id) => !prev.has(id));
-      const removeIds = uncheck ? ids.filter((id) => prev.has(id)) : [];
-      if (addIds.length === 0 && removeIds.length === 0) return;
-
-      const next = new Set(prev);
-      for (const id of addIds) next.add(id);
-      for (const id of removeIds) next.delete(id);
-      latestIds.current = next;
-      setSelectedIds(next);
-      mutate({ addIds, removeIds });
+  const apply = React.useCallback(
+    (plan: (g: GrantState) => CbsGrantDelta | null) => {
+      const delta = plan(latest.current);
+      if (!delta) return;
+      const next = applyCbsGrantDelta(
+        latest.current.granted,
+        latest.current.rolledUp,
+        delta,
+      );
+      latest.current = next;
+      setGrants(next);
+      mutate(delta);
     },
     [mutate],
+  );
+  const toggleNode = React.useCallback(
+    (node: CbsTreeNode) =>
+      apply((g) =>
+        planCbsToggle(
+          node,
+          g.granted,
+          g.rolledUp,
+          coveredCbsIds(g.granted, foldedCbsItems(tree, g.rolledUp)),
+        ),
+      ),
+    [apply, tree],
+  );
+  const toggleRollUp = React.useCallback(
+    (node: CbsTreeNode) => {
+      const full = fullNodes.get(node.pathKey) ?? node;
+      apply((g) =>
+        g.rolledUp.has(full.item.id)
+          ? planCbsUnroll(full, g.granted, bookedIds)
+          : planCbsRollUp(full, g.granted, g.rolledUp),
+      );
+    },
+    [apply, fullNodes, bookedIds],
+  );
+  const grantBooked = React.useCallback(
+    () =>
+      apply(() =>
+        uncoveredBooked.length === 0
+          ? null
+          : {
+              addIds: uncoveredBooked,
+              removeIds: [],
+              addRollupIds: [],
+              removeRollupIds: [],
+            },
+      ),
+    [apply, uncoveredBooked],
   );
 
   // One bottom-up pass per selection change instead of walking every visible
   // row's descendant list on each render.
   const selectionCounts = React.useMemo(
-    () => computeCbsSelectionCounts(tree, selectedIds),
-    [tree, selectedIds],
+    () => computeCbsSelectionCounts(tree, covered),
+    [tree, covered],
   );
 
   const renderCheckbox = React.useCallback(
@@ -257,22 +397,75 @@ function CbsTreeEditor({
       // A parent the filter does not match is here for shape. Ticking it would
       // grant everything beneath it, the filtered-out rows included.
       if (node.unmatched) return null;
-      const state = selectionStateFromCounts(node, selectionCounts);
       const item = node.item;
       const label = item.name || item.accountDescription || item.displayCode;
+      const foldedInto = folded.get(item.id);
+      if (foldedInto) {
+        return (
+          <span
+            className="flex items-center"
+            title={`Rolled up into ${foldedInto.item.displayCode} — tracked there, not granted on its own`}
+          >
+            <Checkbox
+              checked
+              disabled
+              aria-label={`${label} is rolled up into ${foldedInto.item.displayCode}`}
+              className="border-current/50 bg-white/80"
+            />
+          </span>
+        );
+      }
+      const state = selectionStateFromCounts(node, selectionCounts);
+      const rolled = grants.rolledUp.has(item.id);
+      const booked = bookedIds.has(item.id) && !covered.has(item.id);
       return (
-        <Checkbox
-          checked={
-            state === "indeterminate" ? "indeterminate" : state === "checked"
-          }
-          onCheckedChange={() => toggleNode(node)}
-          onClick={(e) => e.stopPropagation()}
-          aria-label={`Toggle ${label}`}
-          className="border-current/50 bg-white/80"
-        />
+        <span className="flex items-center gap-1">
+          <Checkbox
+            checked={
+              state === "indeterminate" ? "indeterminate" : state === "checked"
+            }
+            onCheckedChange={() => toggleNode(node)}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Toggle ${label}`}
+            className="border-current/50 bg-white/80"
+          />
+          {node.children.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleRollUp(node);
+              }}
+              aria-pressed={rolled}
+              aria-label={`${rolled ? "Undo roll-up of" : "Roll up"} ${label}`}
+              title={
+                rolled
+                  ? "Rolled up: tracked at this code. Click to track the codes beneath it again."
+                  : "Roll up: track at this code, folding every code beneath it into it."
+              }
+              className={`flex size-4 items-center justify-center rounded ${
+                rolled
+                  ? "bg-violet-600 text-white"
+                  : "text-current/50 hover:bg-white/70 hover:text-current"
+              }`}
+            >
+              <FoldVertical size={12} />
+            </button>
+          )}
+          {booked && (
+            <span
+              role="img"
+              aria-label="Booked in the estimate but not granted"
+              title="The estimate books to this code but it isn't granted"
+              className="text-amber-600"
+            >
+              <AlertTriangle size={12} />
+            </span>
+          )}
+        </span>
       );
     },
-    [selectionCounts, toggleNode],
+    [selectionCounts, toggleNode, toggleRollUp, folded, grants.rolledUp, bookedIds, covered],
   );
 
   return (
@@ -285,6 +478,8 @@ function CbsTreeEditor({
       >
         <span className="ml-auto text-sm text-slate-600">
           {totalSelected.toLocaleString()} selected
+          {grants.rolledUp.size > 0 &&
+            ` · ${grants.rolledUp.size.toLocaleString()} rolled up`}
           {mutation.isPending && (
             <span className="ml-2 text-slate-400">saving…</span>
           )}
@@ -293,6 +488,47 @@ function CbsTreeEditor({
           )}
         </span>
       </CbsTreeToolbar>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <VersionPicker
+          label="Figures from"
+          versions={versions}
+          value={versionId}
+          onChange={setVersionId}
+          loading={versionId !== null && figuresQuery.isPending}
+          failed={versionId !== null && figuresQuery.isError}
+        />
+        {shownTotal && outside && (
+          <CbsRollupTotalsBar
+            shown={shownTotal}
+            extra={outside}
+            partial={isFiltered}
+            baseline={null}
+          />
+        )}
+      </div>
+
+      {uncoveredBooked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <AlertTriangle size={14} className="text-amber-600" />
+          <span>
+            <strong>
+              {uncoveredBooked.length.toLocaleString()} code
+              {uncoveredBooked.length === 1 ? "" : "s"}
+            </strong>{" "}
+            the{" "}
+            {figuresVersion ? versionShortLabel(figuresVersion) : "selected"}{" "}
+            estimate books to {uncoveredBooked.length === 1 ? "is" : "are"} not
+            granted, so {uncoveredBooked.length === 1 ? "it" : "they"} can&rsquo;t
+            be picked on new rows (marked{" "}
+            <AlertTriangle size={11} className="inline text-amber-600" />{" "}
+            below).
+          </span>
+          <Button size="sm" variant="outline" onClick={grantBooked}>
+            Grant {uncoveredBooked.length === 1 ? "it" : "them"}
+          </Button>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-1 text-xs text-slate-500">
         <span className="mr-1">Level colors (click to expand to a level):</span>
@@ -303,6 +539,10 @@ function CbsTreeEditor({
         <span className="ml-2">
           Active codes only — retired codes can&rsquo;t be granted. See the CBS
           Dictionary for the full list.
+        </span>
+        <span className="ml-2 inline-flex items-center gap-1">
+          <FoldVertical size={12} /> rolls a code up: the project tracks it
+          there, and the codes beneath it fold into its totals.
         </span>
       </div>
 
@@ -315,6 +555,8 @@ function CbsTreeEditor({
           onToggle={toggle}
           onSelect={setSelected}
           renderLeading={renderCheckbox}
+          renderTrailing={rollup ? renderFigures : undefined}
+          trailingHeader={rollup ? <TrailingHeader cols={COLS} /> : undefined}
           emptyMessage="No matches."
           emptyAction={
             isFiltered && (
@@ -333,6 +575,21 @@ function CbsTreeEditor({
 
         <CbsDetailPanel selected={selected} onClose={() => setSelected(null)} />
       </div>
+
+      {outside && outside.rows > 0 && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <strong>
+            {outside.rows.toLocaleString()} estimate row
+            {outside.rows === 1 ? "" : "s"} in{" "}
+            {figuresVersion ? versionShortLabel(figuresVersion) : "this version"}
+          </strong>{" "}
+          — {formatWholeCurrency(cbsAmountsTotal(outside))} (
+          {formatNumber(outside.laborHours, 1)} hours) — book to no code, a
+          retired code or one the CBS doesn&rsquo;t hold, so no row here
+          carries {outside.rows === 1 ? "it" : "them"}. They are in the
+          estimate total above; the CBS Summary page places what it can.
+        </p>
+      )}
     </div>
   );
 }

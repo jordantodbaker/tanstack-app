@@ -1,6 +1,7 @@
 import {
   buildCbsTree,
   cbsWithoutLeafContext,
+  flattenCbsTree,
   parseCbsDisplayCode,
   type CbsTreeItem,
   type CbsTreeNode,
@@ -133,7 +134,8 @@ export function accumulateCbsAmounts(lines: readonly CbsEstimateLine[]): {
 }
 
 /** `XXX-YY-ZZWW-VV-T` — the shape the tree can place by its segments. */
-const DISPLAY_CODE = /^[0-9A-Z]{3}-[0-9A-Z]{2}-[0-9A-Z]{4}-[0-9A-Z]{2}-[0-9A-Z]$/;
+const DISPLAY_CODE =
+  /^[0-9A-Z]{3}-[0-9A-Z]{2}-[0-9A-Z]{4}-[0-9A-Z]{2}-[0-9A-Z]$/;
 
 export function isPlaceableCbsCode(code: string): boolean {
   return DISPLAY_CODE.test(code);
@@ -227,21 +229,39 @@ export function rollupCbsTree<T extends CbsTreeItem>(
   return out;
 }
 
-/** Drops every node whose subtree books nothing. */
-export function pruneEmptyCbsNodes<T extends CbsTreeItem>(
+/** Keeps the nodes `keep` accepts, and only what is under a kept node. */
+function pruneCbsNodes<T extends CbsTreeItem>(
   nodes: readonly CbsTreeNode<T>[],
-  rollup: ReadonlyMap<string, CbsRollup>,
+  keep: (n: CbsTreeNode<T>) => boolean,
 ): CbsTreeNode<T>[] {
-  return pruneCbsNodes(nodes, (n) => (rollup.get(n.pathKey)?.total.rows ?? 0) > 0);
+  const out: CbsTreeNode<T>[] = [];
+  for (const n of nodes) {
+    if (!keep(n)) continue;
+    const children = pruneCbsNodes(n.children, keep);
+    // Reuse the node only if no child changed: a grandchild pruned deeper
+    // down leaves the count alone but still replaces the child.
+    const same =
+      children.length === n.children.length &&
+      children.every((c, i) => c === n.children[i]);
+    out.push(same ? n : { ...n, children });
+  }
+  return out;
 }
 
-/** The tree, rolled up, with empty branches removed. */
+/**
+ * The tree, with every branch none of the given versions books to removed.
+ * One version for the plain summary; the current and the compared-to version
+ * for a comparison, so a code only one of them books to still shows.
+ */
 export function buildCbsRollupTree(
   items: readonly CbsRollupItem[],
-  byCode: Readonly<Record<string, CbsAmounts>>,
+  ...versions: readonly Readonly<Record<string, CbsAmounts>>[]
 ): CbsTreeNode<CbsRollupItem>[] {
   const nodes = buildCbsTree(items);
-  return pruneEmptyCbsNodes(nodes, rollupCbsTree(nodes, byCode));
+  const rollups = versions.map((byCode) => rollupCbsTree(nodes, byCode));
+  return pruneCbsNodes(nodes, (n) =>
+    rollups.some((r) => (r.get(n.pathKey)?.total.rows ?? 0) > 0),
+  );
 }
 
 /** Sums a list of subtrees — the grand total over the roots shown. */
@@ -249,6 +269,39 @@ export function sumCbsAmounts(list: readonly CbsAmounts[]): CbsAmounts {
   const total = emptyCbsAmounts();
   for (const a of list) addInto(total, a);
   return total;
+}
+
+/** What a tree shows in all: its roots' subtree totals, summed. */
+export function sumCbsRoots<T extends CbsTreeItem>(
+  roots: readonly CbsTreeNode<T>[],
+  rollup: ReadonlyMap<string, CbsRollup>,
+): CbsAmounts {
+  return sumCbsAmounts(
+    roots.flatMap((n) => {
+      const r = rollup.get(n.pathKey);
+      return r ? [r.total] : [];
+    }),
+  );
+}
+
+/**
+ * What an estimate books outside a tree: rows with no code, plus every code
+ * the tree does not hold — one it cannot place, or, on a tree of active codes,
+ * a retired one. Pass the whole tree, not a filtered one: this is what is
+ * missing from the tree, not what a filter hides.
+ */
+export function cbsAmountsOutsideTree<T extends CbsTreeItem>(
+  nodes: readonly CbsTreeNode<T>[],
+  byCode: Readonly<Record<string, CbsAmounts>>,
+  uncoded: CbsAmounts,
+): CbsAmounts {
+  const inTree = new Set(flattenCbsTree(nodes).map((n) => n.item.displayCode));
+  return sumCbsAmounts([
+    uncoded,
+    ...Object.entries(byCode)
+      .filter(([code]) => !inTree.has(code))
+      .map(([, a]) => a),
+  ]);
 }
 
 /**
@@ -301,44 +354,14 @@ export function mergeCbsRollupItems(
   return out;
 }
 
-function pruneCbsNodes<T extends CbsTreeItem>(
-  nodes: readonly CbsTreeNode<T>[],
-  keep: (n: CbsTreeNode<T>) => boolean,
-): CbsTreeNode<T>[] {
-  const out: CbsTreeNode<T>[] = [];
-  for (const n of nodes) {
-    if (!keep(n)) continue;
-    const children = pruneCbsNodes(n.children, keep);
-    // Reuse the node only if no child changed: a grandchild pruned deeper
-    // down leaves the count alone but still replaces the child.
-    const same =
-      children.length === n.children.length &&
-      children.every((c, i) => c === n.children[i]);
-    out.push(same ? n : { ...n, children });
-  }
-  return out;
+/**
+ * Whether a difference is a real move. Under half a cent, or half a hundredth
+ * of an hour or unit, is rounding — the page shows no change for it either.
+ */
+export function cbsMoved(delta: number): boolean {
+  return Math.abs(delta) > 0.005;
 }
-
-/** The tree for a comparison: branches either version books to. */
-export function buildCbsCompareTree(
-  items: readonly CbsRollupItem[],
-  current: Readonly<Record<string, CbsAmounts>>,
-  baseline: Readonly<Record<string, CbsAmounts>>,
-): CbsTreeNode<CbsRollupItem>[] {
-  const nodes = buildCbsTree(items);
-  const cur = rollupCbsTree(nodes, current);
-  const base = rollupCbsTree(nodes, baseline);
-  return pruneCbsNodes(
-    nodes,
-    (n) =>
-      (cur.get(n.pathKey)?.total.rows ?? 0) > 0 ||
-      (base.get(n.pathKey)?.total.rows ?? 0) > 0,
-  );
-}
-
-/** Below a cent, or a hundredth of an hour or unit, is rounding, not change. */
-const EPS = 0.005;
-const differs = (a: number, b: number) => Math.abs(a - b) > EPS;
+const differs = (a: number, b: number) => cbsMoved(a - b);
 
 /** Whether two sets of figures differ in hours, dollars or any quantity. */
 export function cbsAmountsDiffer(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultCompareVersion } from "./CbsRollupView";
+import { defaultCompareVersion, versionLabel } from "./versions";
 import type { EstimateVersionOption } from "~/utils/versions";
 
 const v = (
@@ -31,5 +31,13 @@ describe("defaultCompareVersion", () => {
   });
   it("has nothing to compare a first version to", () => {
     expect(defaultCompareVersion([v(10, 1), v(11, 2)], 10)).toBeNull();
+  });
+});
+
+describe("versionLabel", () => {
+  it("adds the name when there is one", () => {
+    expect(versionLabel(v(1, 3))).toBe("v3");
+    expect(versionLabel({ ...v(1, 3), name: "as-bid" })).toBe("v3 — as-bid");
+    expect(versionLabel({ ...v(1, 3), name: "  " })).toBe("v3");
   });
 });

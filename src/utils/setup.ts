@@ -20,6 +20,9 @@ const UpdateAllowedFefCbsItemsSchema = z.object({
   projectId: ProjectId,
   addIds: z.array(Id),
   removeIds: z.array(Id),
+  /** Roll-ups (see `~/lib/cbs/rollup-plan`), written with the grants. */
+  addRollupIds: z.array(Id).default([]),
+  removeRollupIds: z.array(Id).default([]),
 });
 
 export const fetchAllowedFefCbsItemIds = createServerFn({ method: "GET" })
@@ -38,6 +41,26 @@ export const allowedFefCbsItemIdsQueryOptions = (projectId: number) =>
   queryOptions({
     queryKey: qk.setup.allowedFefCbsItemIds(projectId),
     queryFn: () => fetchAllowedFefCbsItemIds({ data: projectId }),
+    staleTime: Infinity,
+  });
+
+/** Granted codes the project tracks at that level, folding what is beneath. */
+export const fetchRolledUpCbsItemIds = createServerFn({ method: "GET" })
+  .inputValidator(parseProjectIdInput)
+  .handler(
+    projectIdScopedHandler(async ({ data: projectId }) => {
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { rolledUpCbsItems: { select: { id: true } } },
+      });
+      return project?.rolledUpCbsItems.map((i) => i.id) ?? [];
+    }),
+  );
+
+export const rolledUpCbsItemIdsQueryOptions = (projectId: number) =>
+  queryOptions({
+    queryKey: qk.setup.rolledUpCbsItemIds(projectId),
+    queryFn: () => fetchRolledUpCbsItemIds({ data: projectId }),
     staleTime: Infinity,
   });
 
@@ -66,15 +89,22 @@ export const allowedCbsL1CodesQueryOptions = (projectId: number) =>
     staleTime: Infinity,
   });
 
-/** Admin-only: edits a project's CBS allow-list. */
+/**
+ * Admin-only: edits a project's CBS allow-list, and its roll-ups with it — one
+ * update, so a roll-up and the grants it changes land or fail together.
+ */
 export const updateAllowedFefCbsItems = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
     UpdateAllowedFefCbsItemsSchema.parse(input),
   )
   .handler(
     adminHandler(async ({ data }) => {
-      const { projectId, addIds, removeIds } = data;
-      if (addIds.length === 0 && removeIds.length === 0) return { ok: true };
+      const { projectId, addIds, removeIds, addRollupIds, removeRollupIds } =
+        data;
+      const rollups = addRollupIds.length + removeRollupIds.length > 0;
+      if (addIds.length === 0 && removeIds.length === 0 && !rollups) {
+        return { ok: true };
+      }
       await prisma.project.update({
         where: { id: projectId },
         data: {
@@ -82,6 +112,12 @@ export const updateAllowedFefCbsItems = createServerFn({ method: "POST" })
             connect: addIds.map((id) => ({ id })),
             disconnect: removeIds.map((id) => ({ id })),
           },
+          ...(rollups && {
+            rolledUpCbsItems: {
+              connect: addRollupIds.map((id) => ({ id })),
+              disconnect: removeRollupIds.map((id) => ({ id })),
+            },
+          }),
         },
       });
       return { ok: true };

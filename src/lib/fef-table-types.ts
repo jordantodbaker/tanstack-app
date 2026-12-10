@@ -31,6 +31,8 @@ export type CrewMixOption = {
 
 export type FefTableMeta = {
   cbsOptions?: CbsOption[];
+  /** Piping: every fabrication code, granted or not. See `WriteCtx`. */
+  catalogCbsOptions?: CbsOption[];
   weldGroupOptions?: string[];
   weldGroupMaterialMap?: Record<
     string,

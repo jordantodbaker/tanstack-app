@@ -594,6 +594,80 @@ describe("piping-sheet range writes", () => {
   });
 });
 
+describe("Shop / Field on a row with no weld group", () => {
+  const item = (displayCode: string, name: string) => ({
+    displayCode,
+    costCode: displayCode.replaceAll("-", ""),
+    name,
+    uom: "LF",
+    displayDescription: null,
+  });
+  const FIELD = item("650-LB-12ER-ST-L", 'Install CS 12" - Erect');
+  const SHOP = item("620-LB-1200-ST-L", 'Shop Fab CS 12"');
+  const SHOP_BORE = item("620-LB-0000-00-L", "Shop Fab CS Large Bore");
+  const both: WriteCtx = { ...ctx, cbsOptions: [FIELD, SHOP] };
+  /** As an estimate import leaves it: a code, and nothing else. */
+  const imported = makeFefRow({
+    id: FIELD.displayCode,
+    name: FIELD.name,
+    description: FIELD.name,
+    unit: "LF",
+  });
+  const pick = (row: typeof imported, side: string, c: WriteCtx) => ({
+    ...row,
+    ...resolveCellWrite("shopField", side, row, c),
+  });
+
+  it("moves the id, name and description to the other side and back", () => {
+    const shop = pick(imported, "Shop", both);
+    expect(shop).toMatchObject({
+      shopField: "Shop",
+      metallurgyCode: "620",
+      id: SHOP.displayCode,
+      name: SHOP.name,
+      description: SHOP.name,
+    });
+    expect(pick(shop, "Field", both)).toMatchObject({
+      shopField: "Field",
+      fabricateErect: "Erect",
+      id: FIELD.displayCode,
+      name: FIELD.name,
+      description: FIELD.name,
+    });
+  });
+
+  it("leaves a description someone wrote", () => {
+    const row = { ...imported, description: "North rack" };
+    expect(pick(row, "Shop", both)).toMatchObject({
+      id: SHOP.displayCode,
+      description: "North rack",
+    });
+  });
+
+  it("falls back to the catalog when the project lacks the code", () => {
+    const c = { ...ctx, cbsOptions: [FIELD], catalogCbsOptions: [FIELD, SHOP] };
+    expect(pick(imported, "Shop", c).id).toBe(SHOP.displayCode);
+  });
+
+  it("prefers a granted rollup over an ungranted exact code", () => {
+    const c = {
+      ...ctx,
+      cbsOptions: [FIELD, SHOP_BORE],
+      catalogCbsOptions: [FIELD, SHOP, SHOP_BORE],
+    };
+    expect(pick(imported, "Shop", c).id).toBe(SHOP_BORE.displayCode);
+  });
+
+  it("keeps the code it has when nothing matches", () => {
+    const c = { ...ctx, cbsOptions: [FIELD] };
+    expect(pick(imported, "Shop", c)).toMatchObject({
+      shopField: "Shop",
+      id: FIELD.displayCode,
+      name: FIELD.name,
+    });
+  });
+});
+
 describe("indexed option lookups", () => {
   // The resolvers moved from Array.find to prebuilt Maps. Array.find returns
   // the EARLIEST match, so duplicate keys must still resolve to the first

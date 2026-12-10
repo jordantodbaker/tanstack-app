@@ -22,6 +22,7 @@ import {
 } from "~/utils/projectCookie";
 import { resolveVersionIdForLoader } from "~/utils/versionCookie";
 import { makeFefRow, toCbsOption } from "~/lib/fef-helpers";
+import { PIPING_FAB_L1 } from "~/lib/piping-derive";
 
 const PIPING_L1 = disciplineById.piping.l1Codes!;
 const PIPING_CRAFT_L1 = PIPING_L1.filter((code) => !isMaterialL1(code));
@@ -154,6 +155,20 @@ function PipingPage() {
     [items],
   );
 
+  // The whole fabrication catalog, not just the project's grants: a row
+  // switched from Shop to Field needs a code even when only one side was
+  // granted. Not prefetched — nothing needs it until a row is edited.
+  const { data: catalogItems = EMPTY } = useQuery(
+    cbsItemsByL1FilteredQueryOptions({
+      l1Values: PIPING_FAB_L1,
+      projectId: null,
+    }),
+  );
+  const catalogCbsOptions = React.useMemo(
+    () => catalogItems.map(toCbsOption),
+    [catalogItems],
+  );
+
   const supportLaborRows = React.useMemo(
     () =>
       filteredSupportLaborItems.map((item) =>
@@ -171,6 +186,7 @@ function PipingPage() {
       title="Piping"
       icon={disciplineById.piping.icon}
       cbsOptions={cbsOptions}
+      catalogCbsOptions={catalogCbsOptions}
       pipingGroups={pipingGroups}
       supportLaborInitialRows={supportLaborRows}
       roleOptions={roleData?.roleOptions ?? EMPTY}

@@ -135,6 +135,7 @@ export function useGridRangeEditing({
       meta?.roleRates,
       meta?.areaOptions,
       meta?.cbsOptions,
+      meta?.catalogCbsOptions,
       meta?.crewMixOptions,
       meta?.pipingFactorLookup,
       meta?.weldGroupMaterialMap,

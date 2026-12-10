@@ -42,7 +42,7 @@ export const takeOffColumns: ColumnDef<FefRow, string>[] = [
   }),
   // Read-only: on piping the CBS item is DERIVED, not chosen. Weld group +
   // Shop/Field give the metallurgy code, Size gives the bore, Fabricate/Erect
-  // gives the FB/ER segment, and `resolveCbsStamp` stamps id/name/unit from
+  // gives the FB/ER segment, and `deriveRowPatch` stamps id/name/unit from
   // those. A dropdown here let someone pick an item the other four columns
   // contradict, and the next edit to any of them silently overwrote it.
   // Every one of the 748 weld-group x Shop/Field x Fab/Erect x size

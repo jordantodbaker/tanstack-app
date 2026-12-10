@@ -38,10 +38,11 @@ import {
   normalizeCode,
 } from "./fef-derive";
 import {
+  CLEARED_CBS_STAMP,
   deriveLaborHours,
-  fabricationHint,
-  resolveCbsStamp,
-  type CbsNarrowing,
+  parsePipingCode,
+  pipingRowCodes,
+  pipingSeriesFor,
   type PipingFactorLookup,
 } from "./piping-derive";
 import { computeBoreSize } from "./utils";
@@ -94,6 +95,9 @@ export type WriteCtx = {
   roleRates: RoleRate[];
   areaOptions: AreaOption[];
   cbsOptions: CbsOption[];
+  /** Piping: every fabrication code, granted or not — where a derived code
+   *  is found when the project's own `cbsOptions` hold no match. */
+  catalogCbsOptions?: CbsOption[];
   crewMixOptions: CrewMixLookup[];
   /** Piping (task code, size) → labor factor; absent on non-piping sheets. */
   pipingFactorLookup?: PipingFactorLookup;
@@ -113,6 +117,7 @@ type WriteCtxSource = {
   roleRates?: RoleRate[];
   areaOptions?: AreaOption[];
   cbsOptions?: CbsOption[];
+  catalogCbsOptions?: CbsOption[];
   crewMixOptions?: CrewMixLookup[];
   pipingFactorLookup?: PipingFactorLookup;
   weldGroupMaterialMap?: Record<
@@ -136,6 +141,7 @@ export function writeCtxFromMeta(meta: WriteCtxSource | undefined): WriteCtx {
     roleRates: meta?.roleRates ?? [],
     areaOptions: meta?.areaOptions ?? [],
     cbsOptions: meta?.cbsOptions ?? [],
+    catalogCbsOptions: meta?.catalogCbsOptions,
     crewMixOptions: meta?.crewMixOptions ?? [],
     // Sheet-specific lookups; present only on the sheet that uses them, which
     // is also how a write tells a piping row from a steel one.
@@ -236,6 +242,8 @@ type WriteIndex = {
   /** Verbatim cost code -> item, for the piping metallurgy+bore lookup, which
    *  matches case-sensitively and must not go through `normalizeCode`. */
   cbsByExactCostCode: Map<string, CbsOption>;
+  /** As above, over `catalogCbsOptions`. */
+  catalogByExactCostCode: Map<string, CbsOption>;
   /** Trimmed + lowercased area id *or* label -> the stored area id. */
   areaIdByText: Map<string, string>;
   /** Area id -> its display label (the copy / sort read path). */
@@ -283,6 +291,7 @@ function buildWriteIndex(ctx: WriteCtx): WriteIndex {
     cbsByCostCode: new Map(),
     cbsByName: new Map(),
     cbsByExactCostCode: new Map(),
+    catalogByExactCostCode: new Map(),
     areaIdByText: new Map(),
     areaLabelById: new Map(),
     roleByLowerName: new Map(),
@@ -301,6 +310,9 @@ function buildWriteIndex(ctx: WriteCtx): WriteIndex {
       setFirst(idx.cbsByExactCostCode, o.costCode, o);
     }
     setFirst(idx.cbsByName, o.name.toLowerCase(), o);
+  }
+  for (const o of ctx.catalogCbsOptions ?? []) {
+    if (o.costCode) setFirst(idx.catalogByExactCostCode, o.costCode, o);
   }
   for (const o of ctx.areaOptions) {
     // Id before label, per option: `find` tested both on each option before
@@ -405,24 +417,51 @@ function laborHoursFor(row: FefRow, ctx: WriteCtx): string {
     : computeLaborHours(row.quantity, row.laborFactor);
 }
 
-/** The id/name/unit stamp a piping row picks up from its metallurgy code +
- *  bore size — `{}` only when the inputs are too incomplete to look anything
- *  up. A lookup that ran and matched nothing clears the row's item, exactly as
- *  the cell editors do; see `resolveCbsStamp`. */
+/**
+ * The CBS item a piping row should carry in `series`, as a patch. `row` is
+ * the row as edited — but still holding its old code, which fills in what its
+ * other columns leave blank (see `pipingRowCodes`).
+ *
+ * A code the project is granted wins, at any rung; failing that, any code the
+ * CBS holds, which Setup then flags as booked but not granted. Only a row
+ * whose own columns name a code no-one holds is cleared: keeping the item
+ * would contradict the inputs beside it. One worked out from the old code
+ * alone is left as it was.
+ */
 function cbsStamp(
-  metallurgyCode: string,
-  boreSize: string,
+  row: FefRow,
+  series: string,
   idx: WriteIndex,
-  fabrication?: CbsNarrowing,
+  /** False when the edit itself cleared Fabricate/Erect. */
+  feFromCode = true,
 ): Partial<FefRow> {
-  const stamp = resolveCbsStamp(
-    metallurgyCode,
-    boreSize,
-    (code) => idx.cbsByExactCostCode.get(code),
-    fabrication,
-  );
-  return stamp ?? {};
+  const parsed = parsePipingCode(row.id);
+  const code = parsed && !feFromCode ? { ...parsed, feCode: undefined } : parsed;
+  const codes = pipingRowCodes(row, series, code);
+  if (codes.length === 0) return {};
+  for (const catalog of [idx.cbsByExactCostCode, idx.catalogByExactCostCode]) {
+    for (const c of codes) {
+      const item = catalog.get(c);
+      if (!item) continue;
+      const patch: Partial<FefRow> = {
+        id: item.displayCode,
+        name: item.name,
+        unit: item.uom,
+      };
+      // An imported row's description is often just the old item's name; a
+      // description anyone wrote is left alone.
+      if (row.description !== "" && row.description === row.name) {
+        patch.description = item.name;
+      }
+      return patch;
+    }
+  }
+  return row.weldGroupDescription && row.boreSize ? { ...CLEARED_CBS_STAMP } : {};
 }
+
+/** The fabrication series a row is in: its metallurgy code, else its code's. */
+const seriesOf = (row: FefRow) =>
+  row.metallurgyCode || parsePipingCode(row.id)?.l1 || "";
 
 /** Metallurgy code for a (weld group, shop/field) pair — "" when either half
  *  is missing or the classification isn't in the material map. */
@@ -605,13 +644,10 @@ export function deriveRowPatch(
         size: value,
         boreSize,
         laborHours: laborHoursFor({ ...row, size: value }, ctx),
-        ...cbsStamp(
-          row.metallurgyCode,
-          boreSize,
-          idx,
-          // The new size/bore, not the row's stale pair.
-          fabricationHint({ ...row, size: value, boreSize }),
-        ),
+        // A cleared size picks nothing, so the row keeps the item it has.
+        ...(boreSize
+          ? cbsStamp({ ...row, size: value, boreSize }, seriesOf(row), idx)
+          : {}),
       };
     }
     case "taskCode": {
@@ -632,12 +668,7 @@ export function deriveRowPatch(
         // code is not itself part of the cost code, so this can only pick up
         // a match the row's *other* inputs have since made available — or
         // drop one they have invalidated.
-        const stamp = cbsStamp(
-          row.metallurgyCode,
-          row.boreSize,
-          idx,
-          fabricationHint(row),
-        );
+        const stamp = cbsStamp(row, row.metallurgyCode, idx);
         return {
           taskCode: value,
           laborHours: deriveLaborHours(
@@ -657,15 +688,22 @@ export function deriveRowPatch(
         : { taskCode: value, unit: steelUom };
     }
     case "shopField": {
-      const metallurgyCode = metallurgyFor(
-        row.weldGroupDescription,
-        value,
-        ctx,
-      );
+      const mapped = metallurgyFor(row.weldGroupDescription, value, ctx);
+      const code = parsePipingCode(row.id);
+      // No weld group to look up: the same material's series on the side
+      // picked, read off the row's own code.
+      const metallurgyCode =
+        mapped || pipingSeriesFor(code?.l1 ?? row.metallurgyCode, value);
+      const patch: Partial<FefRow> = { shopField: value, metallurgyCode };
+      if (!metallurgyCode) return patch;
+      // Shop codes don't say Fabricate or Erect. Note what the field code
+      // said, so switching back finds it again.
+      if (code?.feCode && row.fabricateErect === "") {
+        patch.fabricateErect = code.feCode === "FB" ? "Fabricate" : "Erect";
+      }
       return {
-        shopField: value,
-        metallurgyCode,
-        ...cbsStamp(metallurgyCode, row.boreSize, idx, fabricationHint(row)),
+        ...patch,
+        ...cbsStamp({ ...row, ...patch }, metallurgyCode, idx),
       };
     }
     case "fabricateErect":
@@ -675,10 +713,10 @@ export function deriveRowPatch(
       return {
         fabricateErect: value,
         ...cbsStamp(
-          row.metallurgyCode,
-          row.boreSize,
+          { ...row, fabricateErect: value },
+          seriesOf(row),
           idx,
-          fabricationHint({ ...row, fabricateErect: value }),
+          value !== "",
         ),
       };
     case "weldGroupDescription": {
@@ -686,7 +724,7 @@ export function deriveRowPatch(
       return {
         weldGroupDescription: value,
         metallurgyCode,
-        ...cbsStamp(metallurgyCode, row.boreSize, idx, fabricationHint(row)),
+        ...cbsStamp({ ...row, metallurgyCode }, metallurgyCode, idx),
       };
     }
     case "laborFactor": {

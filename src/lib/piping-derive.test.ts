@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
 import {
   fabricateErectCode,
-  fabricationHint,
+  parsePipingCode,
+  PIPING_FAB_L1,
   pipingCostCodes,
+  pipingRowCodes,
+  pipingSeriesFor,
   pipingSizeCode,
   resolveCbsStamp,
 } from "./piping-derive";
+import { parsePipingGroupCodes } from "./piping-group-sync";
 
 /**
  * Modelled on the real Master CBS, which keys the metallurgy families
@@ -240,27 +245,88 @@ describe("fabricateErectCode", () => {
   });
 });
 
-describe("fabricationHint", () => {
-  const row = { size: "12", boreSize: "LB", fabricateErect: "Erect" };
-
-  it("pairs the size code with the work type", () => {
-    expect(fabricationHint(row)).toEqual({ sizeCode: "12", feCode: "ER" });
+describe("pipingSeriesFor", () => {
+  it("agrees with every weld group's shop and install codes", () => {
+    const groups = parsePipingGroupCodes(
+      fs.readFileSync("prisma/data/piping_groups.csv", "utf8"),
+    );
+    expect(groups.size).toBeGreaterThan(5);
+    for (const { shopCode, installCode } of groups.values()) {
+      expect(PIPING_FAB_L1).toContain(shopCode);
+      expect(pipingSeriesFor(shopCode, "Field")).toBe(installCode);
+      expect(pipingSeriesFor(installCode, "Shop")).toBe(shopCode);
+      expect(pipingSeriesFor(shopCode, "Shop")).toBe(shopCode);
+    }
   });
 
-  it("keeps the size code when the row has no work type yet", () => {
-    // The size alone narrows to the nominal-size rollup, which is a real
-    // catalog row ("Shop Fab Carbon Steel Large Bore 12\"").
-    expect(fabricationHint({ ...row, fabricateErect: "" })).toEqual({
-      sizeCode: "12",
-      feCode: undefined,
+  it("is blank off the fabrication series or with no side chosen", () => {
+    expect(pipingSeriesFor("601", "Field")).toBe("");
+    expect(pipingSeriesFor("620", "")).toBe("");
+  });
+});
+
+describe("parsePipingCode", () => {
+  it("takes a fabrication code apart", () => {
+    expect(parsePipingCode("650-LB-12ER-ST-L")).toEqual({
+      l1: "650",
+      bore: "LB",
+      size: "12",
+      feCode: "ER",
+      sched: "ST",
     });
   });
 
-  it("is undefined without a usable size", () => {
-    // A work type alone can't narrow anything — the catalog has no bore-level
-    // ER/FB rollup to fall back to.
-    expect(fabricationHint({ ...row, size: "" })).toBeUndefined();
-    expect(fabricationHint({ ...row, size: "12.5" })).toBeUndefined();
+  it("ignores everything else", () => {
+    for (const code of ["", "601-10-0000-00-L", "640-LB-1200-ST-L", "620-00-0000-00-0"]) {
+      expect(parsePipingCode(code)).toBeUndefined();
+    }
+  });
+});
+
+describe("pipingRowCodes", () => {
+  const blank = {
+    size: "",
+    boreSize: "",
+    fabricateErect: "",
+    weldGroupDescription: "",
+  };
+
+  it("keeps the old code's size, work type and schedule", () => {
+    expect(
+      pipingRowCodes(blank, "650", parsePipingCode("650-LB-12ER-XH-L"))[0],
+    ).toBe("650LB12ERXHL");
+  });
+
+  it("never reads an unsized series' schedule marker as a pipe size", () => {
+    // 630-LB-2000-XH-L is Hastelloy extra-heavy, not 20" pipe.
+    const codes = pipingRowCodes(
+      blank,
+      "620",
+      parsePipingCode("630-LB-2000-XH-L"),
+    );
+    expect(codes).toEqual(["620LB0000LBL", "620LB000000L"]);
+  });
+
+  it("numbers the schedule for an unsized series", () => {
+    expect(
+      pipingRowCodes(blank, "655", parsePipingCode("625-LB-1200-XH-L")),
+    ).toContain("655LB2000XHL");
+  });
+
+  it("ignores the old code once the row has its own weld group and size", () => {
+    const row = {
+      size: "12",
+      boreSize: "LB",
+      fabricateErect: "Erect",
+      weldGroupDescription: "CS",
+    };
+    expect(
+      pipingRowCodes(row, "650", parsePipingCode("650-LB-1200-ST-L")),
+    ).toEqual(pipingRowCodes(row, "650", undefined));
+  });
+
+  it("offers nothing without a bore", () => {
+    expect(pipingRowCodes(blank, "650", undefined)).toEqual([]);
   });
 });
 

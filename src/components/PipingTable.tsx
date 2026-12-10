@@ -51,6 +51,7 @@ export function PipingDisciplinePage({
   title,
   icon,
   cbsOptions,
+  catalogCbsOptions,
   pipingGroups,
   serverPagination,
   supportLaborInitialRows,
@@ -64,6 +65,9 @@ export function PipingDisciplinePage({
   title: string;
   icon?: React.ElementType;
   cbsOptions: CbsOption[];
+  /** Every fabrication code, granted or not — what a Shop/Field change can
+   *  land on when the project wasn't granted the other side. */
+  catalogCbsOptions?: CbsOption[];
   pipingGroups: PipingGroup[];
   serverPagination?: ServerPagination;
   supportLaborInitialRows?: FefRow[];
@@ -136,6 +140,7 @@ export function PipingDisciplinePage({
   const takeOffMeta = React.useMemo<FefTableMeta>(
     () => ({
       cbsOptions,
+      catalogCbsOptions,
       weldGroupOptions,
       weldGroupMaterialMap,
       roleOptions,
@@ -148,6 +153,7 @@ export function PipingDisciplinePage({
     }),
     [
       cbsOptions,
+      catalogCbsOptions,
       weldGroupOptions,
       weldGroupMaterialMap,
       roleOptions,

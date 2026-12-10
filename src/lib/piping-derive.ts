@@ -176,6 +176,123 @@ export function pipingCostCodes(
   ];
 }
 
+/**
+ * The fabrication series: shop 620–635, field 650–665. A material's two
+ * accounts sit `FIELD_OFFSET` apart — 620 "Shop Fab Carbon Steel" / 650
+ * "Install Carbon Steel" — for every series, including the ones no weld group
+ * maps to (Monel, Inconel, …). `piping-derive.test.ts` holds the weld-group
+ * table to the same offset, so a renumber that breaks it fails there.
+ */
+const SHOP_FIRST = 620;
+const SERIES_COUNT = 16;
+const FIELD_OFFSET = 30;
+
+/** Every L1 a Shop/Field change can land on. */
+export const PIPING_FAB_L1: string[] = [0, FIELD_OFFSET].flatMap((offset) =>
+  Array.from({ length: SERIES_COUNT }, (_, i) =>
+    String(SHOP_FIRST + offset + i),
+  ),
+);
+const FAB_L1 = new Set(PIPING_FAB_L1);
+
+/** The same material's series on the other side: ("620", "Field") → "650".
+ *  "" when `l1` is not a fabrication series or no side is chosen. */
+export function pipingSeriesFor(l1: string, shopField: string): string {
+  if (!FAB_L1.has(l1)) return "";
+  const n = Number(l1);
+  const shop = n >= SHOP_FIRST + FIELD_OFFSET ? n - FIELD_OFFSET : n;
+  if (shopField === "Shop") return String(shop);
+  if (shopField === "Field") return String(shop + FIELD_OFFSET);
+  return "";
+}
+
+/** A fabrication code taken apart: 650-LB-12ER-ST-L. */
+export type PipingCodeParts = {
+  l1: string;
+  bore: string;
+  /** Segment 3's first half, unless "00". See `isUnsized` for what it means. */
+  size?: string;
+  feCode?: "FB" | "ER";
+  /** The schedule: ST, XH, XX, or 00 for the all-schedules rollup. */
+  sched: string;
+};
+
+/** `displayCode`'s parts, or undefined when it isn't piping fabrication. */
+export function parsePipingCode(
+  displayCode: string,
+): PipingCodeParts | undefined {
+  const m =
+    /^(\d{3})-(SB|MB|LB|XB)-(\d{2})(00|FB|ER)-(00|ST|XH|XX)-L$/.exec(
+      displayCode,
+    );
+  if (!m || !FAB_L1.has(m[1])) return undefined;
+  const [, l1, bore, size, work, sched] = m;
+  return {
+    l1,
+    bore,
+    size: size === "00" ? undefined : size,
+    feCode: work === "FB" || work === "ER" ? work : undefined,
+    sched,
+  };
+}
+
+/**
+ * Series the catalog doesn't break out by pipe size. Segment 3 numbers the
+ * schedule there instead (630-LB-2000-XH-L), so reading it as a size would
+ * turn a Hastelloy "20" into 20" pipe.
+ */
+const isUnsized = (l1: string) => /^(63[0-4]|65[5-9]|66[0-4])$/.test(l1);
+const UNSIZED_SCHED: Record<string, string | undefined> = {
+  ST: "10",
+  XH: "20",
+  XX: "30",
+};
+
+/**
+ * Cost codes to try for a row in `series`, most specific first: the row's own
+ * schedule, then `pipingCostCodes`' ladder. `rowCode` is the row's present
+ * code, which fills in whatever the row's own columns leave blank — an
+ * imported row carries a code and nothing else. Empty when there is no bore to
+ * go on from either.
+ */
+export function pipingRowCodes(
+  row: Pick<
+    FefRow,
+    "size" | "boreSize" | "fabricateErect" | "weldGroupDescription"
+  >,
+  series: string,
+  rowCode: PipingCodeParts | undefined,
+): string[] {
+  // A row with its own weld group and size is coded from those alone: its
+  // present code is just what an earlier edit stamped, and following it would
+  // make the result depend on the order the cells were filled in.
+  const code =
+    row.weldGroupDescription && row.size !== "" ? undefined : rowCode;
+  const bore = row.boreSize || code?.bore || "";
+  const feCode = fabricateErectCode(row.fabricateErect) ?? code?.feCode;
+  let sizeCode: string | undefined;
+  if (isUnsized(series) && code && UNSIZED_SCHED[code.sched]) {
+    sizeCode = UNSIZED_SCHED[code.sched];
+  } else if (row.size !== "") {
+    sizeCode = pipingSizeCode(row.size, bore);
+  } else if (
+    code &&
+    code.bore === bore &&
+    !isUnsized(series) &&
+    !isUnsized(code.l1)
+  ) {
+    sizeCode = code.size;
+  }
+  const ladder = pipingCostCodes(series, bore, { sizeCode, feCode });
+  if (!code || !sizeCode || ladder.length === 0) return ladder;
+  const at = `${series}${bore}${sizeCode}`;
+  return [
+    ...(feCode ? [`${at}${feCode}${code.sched}L`] : []),
+    `${at}00${code.sched}L`,
+    ...ladder,
+  ];
+}
+
 /** The row fields a resolved CBS item stamps onto a piping row. */
 export type CbsStamp = { id: string; name: string; unit: string };
 
@@ -184,7 +301,7 @@ export type CbsStamp = { id: string; name: string; unit: string };
 type CbsStampSource = { displayCode: string; name: string; uom: string };
 
 /** What a row carries once a lookup ran and matched nothing. */
-const CLEARED_CBS_STAMP: CbsStamp = { id: "", name: "", unit: "" };
+export const CLEARED_CBS_STAMP: CbsStamp = { id: "", name: "", unit: "" };
 
 /**
  * The id/name/unit a piping row should carry for a (metallurgy code, bore
@@ -216,23 +333,4 @@ export function resolveCbsStamp(
     }
   }
   return CLEARED_CBS_STAMP;
-}
-
-/**
- * How far a row can narrow below the bore level, or `undefined` when its size
- * doesn't map to a catalog size code — the one input the narrowing can't do
- * without.
- *
- * Convenience so every caller derives the hint the same way rather than each
- * remembering to pair `pipingSizeCode` with `fabricateErectCode`.
- */
-export function fabricationHint(
-  row: Pick<FefRow, "size" | "boreSize" | "fabricateErect">,
-): (CbsNarrowing & { sizeCode: string }) | undefined {
-  // The size alone already narrows the row to its nominal-size rollup, so the
-  // hint survives a row that hasn't chosen Fabricate/Erect yet. Without a
-  // size there is nothing below the bore level to aim at.
-  const sizeCode = pipingSizeCode(row.size, row.boreSize);
-  if (!sizeCode) return undefined;
-  return { sizeCode, feCode: fabricateErectCode(row.fabricateErect) };
 }

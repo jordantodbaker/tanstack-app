@@ -229,7 +229,7 @@ export const HELP_SECTIONS: HelpSection[] = [
               "Rows add themselves — as soon as the last row has a computable Total Cost, a fresh blank row appears beneath it, so there is always somewhere to type.",
               "Row checkboxes in the left column mark rows for Create CVR from Selected.",
               "The chips on the Columns: bar show or hide a group of columns. Reference (phase, drawing, area name, system, tag) and Labor Adjustments (feet above grade, efficiency) also have a band over their headers — click it to collapse the group. Labor & Cost (Sub, Unit, labor factor, hours, rates, Total Cost) starts hidden, so the sheet opens as a lean input view. + Column adds your own columns.",
-              "Invalid rows — started, but Total Cost cannot be computed — are tinted, counted by the sidebar warning badge, and listed on the Validation page.",
+              "Invalid rows — started, but Total Cost cannot be computed — are tinted, with the cells to fix outlined (hover the row for the reason). They are counted by the sidebar warning badge and listed on the Validation page.",
               "The toolbar's errors button shows how many rows on the sheet are in that state; click it to filter the grid down to just those rows, and click it again to show everything. Rows keep their real row numbers while filtered, and stay listed as you fix them so nothing disappears from under your cursor mid-edit.",
               "Edits autosave. There is no save button for the estimate.",
             ],

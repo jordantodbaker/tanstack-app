@@ -5,7 +5,12 @@
 import React from "react";
 import { flexRender, type Row, type Table } from "@tanstack/react-table";
 import type { FefRow } from "~/lib/types";
-import type { FrozenColumn, RangeRowHandlers } from "~/lib/fef-table-types";
+import type {
+  FefTableMeta,
+  FrozenColumn,
+  RangeRowHandlers,
+} from "~/lib/fef-table-types";
+import type { RowProblem } from "~/lib/take-off-problems";
 
 /**
  * Sticky-left CSS for a frozen (pinned leading) data cell, or the default
@@ -50,7 +55,8 @@ export const FefTableRow = React.memo(
     rowIndex,
     selected: _selected,
     metaRev: _metaRev,
-    getRowInvalid,
+    meta,
+    getRowProblems,
     selMin,
     selMax,
     selBottom,
@@ -65,7 +71,10 @@ export const FefTableRow = React.memo(
     /** Memo-only identity that flips when the meta arrays sourced from
      *  queries (roleOptions, cbsOptions, etc.) change reference. */
     metaRev: object;
-    getRowInvalid?: (row: FefRow) => boolean;
+    /** The lookups `getRowProblems` reads. Not in the comparator: `metaRev`
+     *  flips whenever one of them does. */
+    meta?: FefTableMeta;
+    getRowProblems?: (row: FefRow, meta?: FefTableMeta) => RowProblem[];
     /** Inclusive visible-column range selected on THIS row, or -1/-1 when the
      *  row is outside the current range selection. Primitives so the memo
      *  comparator skips rows whose selection didn't change. */
@@ -82,7 +91,9 @@ export const FefTableRow = React.memo(
   }) {
     void _selected;
     void _metaRev;
-    const invalid = getRowInvalid?.(row.original) ?? false;
+    const problems = getRowProblems?.(row.original, meta) ?? [];
+    const invalid = problems.length > 0;
+    const problemColumns = new Set(problems.flatMap((p) => p.columns));
     // Invalid rows get a faint red wash + thicker red left border so they
     // stand out against the alternating zebra without obscuring the inputs.
     const baseBg = rowIndex % 2 === 0 ? "bg-white" : "bg-gray-50";
@@ -90,14 +101,7 @@ export const FefTableRow = React.memo(
       ? `${baseBg} bg-red-50 border-l-4 border-l-red-500`
       : baseBg;
     return (
-      <tr
-        className={rowClass}
-        title={
-          invalid
-            ? "Invalid — labor hours and rate are required to compute Total Cost."
-            : undefined
-        }
-      >
+      <tr className={rowClass}>
         <td
           aria-hidden="true"
           onClick={
@@ -105,9 +109,19 @@ export const FefTableRow = React.memo(
               ? () => rangeHandlers.onRowHeaderClick(row.index)
               : undefined
           }
-          title={rangeHandlers ? "Select row" : undefined}
+          // The row's cells say this in the grid's own tooltip; the gutter is
+          // not a cell, so it says it here.
+          title={
+            invalid
+              ? problems.map((p) => p.message).join("\n")
+              : rangeHandlers
+                ? "Select row"
+                : undefined
+          }
           style={{ width: 44, minWidth: 44 }}
-          className={`sticky left-0 z-10 select-none border border-gray-300 bg-gray-100 px-1 text-center text-xs text-gray-500${
+          className={`sticky left-0 z-10 select-none border border-gray-300 bg-gray-100 px-1 text-center text-xs ${
+            invalid ? "font-semibold text-red-600" : "text-gray-500"
+          }${
             rangeHandlers ? " cursor-pointer hover:bg-gray-200" : ""
           }`}
         >
@@ -117,6 +131,7 @@ export const FefTableRow = React.memo(
           const inSel = selMin >= 0 && colIndex >= selMin && colIndex <= selMax;
           const isFillCorner = selBottom && colIndex === selMax;
           const fz = frozen?.[colIndex] ?? null;
+          const toFix = problemColumns.has(cell.column.id);
           return (
             <td
               key={cell.id}
@@ -128,7 +143,9 @@ export const FefTableRow = React.memo(
               }${
                 inSel
                   ? " outline outline-1 -outline-offset-1 outline-blue-500"
-                  : ""
+                  : toFix
+                    ? " outline outline-2 -outline-offset-2 outline-red-500"
+                    : ""
               }`}
               onMouseDown={
                 rangeHandlers
@@ -175,8 +192,8 @@ export const FefTableRow = React.memo(
   (prev, next) =>
     // Reference-equality on `row.original` is correct because the FEF state
     // setter does immutable updates: only the edited row gets a new object;
-    // sibling rows keep the same reference. `getRowInvalid` is expected to
-    // be a stable module-level function (e.g. `isTakeOffRowInvalid`).
+    // sibling rows keep the same reference. `getRowProblems` is expected
+    // to be a stable module-level function (e.g. `takeOffRowProblems`).
     // `selected` participates so a checkbox toggle re-renders just the
     // affected row, not every row in the table. `metaRev` flips only when a
     // query-derived meta array changes reference, so query refetches (e.g.
@@ -188,7 +205,7 @@ export const FefTableRow = React.memo(
     prev.rowIndex === next.rowIndex &&
     prev.selected === next.selected &&
     prev.metaRev === next.metaRev &&
-    prev.getRowInvalid === next.getRowInvalid &&
+    prev.getRowProblems === next.getRowProblems &&
     prev.selMin === next.selMin &&
     prev.selMax === next.selMax &&
     prev.selBottom === next.selBottom &&

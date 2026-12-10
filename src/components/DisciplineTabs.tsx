@@ -29,7 +29,7 @@ import {
   type ServerPagination,
   type ColumnGroup,
 } from "~/lib/table-utils";
-import { isTakeOffRowInvalid, fefRowHasUserData } from "~/lib/fef-helpers";
+import { fefRowHasUserData } from "~/lib/fef-helpers";
 import {
   takeOffErrorFilterColumn,
   takeOffErrorFilterColumnVisibility,
@@ -40,6 +40,8 @@ import { useSelectedVersion } from "~/lib/selected-version";
 import { useFefRowPersistence } from "~/lib/use-fef-row-persistence";
 import { useFefUndo } from "~/lib/use-fef-undo";
 import { SaveIndicator, combineSaveStatus } from "~/components/SaveIndicator";
+import { takeOffRowTooltip } from "~/components/RowProblems";
+import { takeOffRowProblems } from "~/lib/take-off-problems";
 import { craftCellSummary } from "~/components/CraftLaborSummary";
 // Loaded on demand: the CVR dialog (its own chunk) only once rows are
 // selected, the paste dialog (and its parser) only on the first click of its
@@ -87,15 +89,6 @@ const takeOffSelectionColumn: ColumnDef<FefRow, string> =
     cell: SelectionCheckboxCell,
     size: 36,
   }) as ColumnDef<FefRow, string>;
-
-/**
- * Take Off row-level validator. The predicate accepts a full FefRow shape;
- * we just hand it off. Picking any field (schedule, role, task code, name,
- * a CBS code, etc.) marks the row as "started"; if Total Cost can't be
- * computed, the row is flagged.
- */
-const isTakeOffRowInvalidLive = (row: FefRow): boolean =>
-  isTakeOffRowInvalid(row);
 
 /**
  * Keep a buffer of empty, editable rows at the bottom of the sheet. The user
@@ -738,7 +731,8 @@ export function DisciplineTabs({
               serverPagination={serverPagination}
               columnVisibility={takeOffColumnVisibility}
               minRows={20}
-              getRowInvalid={isTakeOffRowInvalidLive}
+              getRowProblems={takeOffRowProblems}
+              cellTooltip={takeOffRowTooltip}
               enableRangeEditing
               columnWidthKey={`takeoff:${discipline}`}
               // Keep the row identifiable while scrolling right: the selection

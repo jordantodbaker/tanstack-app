@@ -12,6 +12,7 @@ import {
   type TableMeta,
 } from "@tanstack/react-table";
 import type { FefRow } from "~/lib/types";
+import type { RowProblem } from "~/lib/take-off-problems";
 import {
   getMaterialsSectionRows,
   setMaterialsSectionRows,
@@ -141,7 +142,7 @@ export function FefTableContent({
   columnVisibility,
   onColumnVisibilityChange,
   minRows,
-  getRowInvalid,
+  getRowProblems,
   enableRangeEditing,
   columnWidthKey,
   frozenColumnCount = 0,
@@ -167,11 +168,11 @@ export function FefTableContent({
    *  viewport height even when only a few real rows exist. */
   minRows?: number;
   /**
-   * Optional per-row validator. Rows where this returns `true` are tinted
-   * red with a "Invalid — Total Cost can't be computed" tooltip. Take Off
+   * Optional per-row validator: what's wrong with the row, if anything. A row
+   * with problems is tinted red and the cells to fix are outlined. Take Off
    * passes this; other sections leave it undefined and render unmarked.
    */
-  getRowInvalid?: (row: FefRow) => boolean;
+  getRowProblems?: (row: FefRow, meta?: FefTableMeta) => RowProblem[];
   /**
    * Enables Excel-style range editing on the grid: Shift+Click / Shift+Arrow
    * to select a rectangle, Ctrl+C / Ctrl+V to copy-paste (including to and
@@ -434,7 +435,8 @@ export function FefTableContent({
                   // click that doesn't visibly tick the box.
                   selected={meta?.selectedRowIndices?.has(row.index) ?? false}
                   metaRev={metaRev}
-                  getRowInvalid={getRowInvalid}
+                  meta={meta}
+                  getRowProblems={getRowProblems}
                   selMin={inRange ? rangeSel!.minCol : -1}
                   selMax={inRange ? rangeSel!.maxCol : -1}
                   selBottom={inRange && row.index === rangeSel!.maxRow}

@@ -11,6 +11,7 @@
  */
 import { cbsAncestorCodes, cbsIsActive, parseCbsDisplayCode } from "./cbs-tree";
 import { isPlaceableCbsCode } from "./cbs-rollup";
+import { rolledUpParentCode } from "./cbs/rollup-plan";
 import { disciplineForL1 } from "./cvr-bucket";
 import { isSupportL1 } from "~/config/disciplines-data";
 
@@ -371,7 +372,7 @@ export function importGrantIds(
         cbsIsActive(i.status) &&
         !(
           isPlaceableCbsCode(i.displayCode) &&
-          cbsAncestorCodes(i.displayCode).some((a) => rolledUpCodes.has(a))
+          rolledUpParentCode(i.displayCode, rolledUpCodes) !== undefined
         ),
     )
     .map((i) => i.id);

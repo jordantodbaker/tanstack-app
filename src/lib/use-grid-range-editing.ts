@@ -136,6 +136,7 @@ export function useGridRangeEditing({
       meta?.areaOptions,
       meta?.cbsOptions,
       meta?.catalogCbsOptions,
+      meta?.rolledUpCbsCodes,
       meta?.crewMixOptions,
       meta?.pipingFactorLookup,
       meta?.weldGroupMaterialMap,

@@ -23,10 +23,16 @@ import {
 import { resolveVersionIdForLoader } from "~/utils/versionCookie";
 import { makeFefRow, toCbsOption } from "~/lib/fef-helpers";
 import { PIPING_FAB_L1 } from "~/lib/piping-derive";
+import { getGroupL1 } from "~/lib/cbs/codes";
+import { rolledUpCbsItemIdsQueryOptions } from "~/utils/setup";
 
 const PIPING_L1 = disciplineById.piping.l1Codes!;
 const PIPING_CRAFT_L1 = PIPING_L1.filter((code) => !isMaterialL1(code));
 const SUPPORT_LABOR_L1 = PIPING_L1.filter(isSupportL1);
+
+// The fabrication codes and the division root above them, so a roll-up at any
+// level is in the list.
+const PIPING_CATALOG_L1 = [...new Set([...PIPING_FAB_L1, ...PIPING_FAB_L1.map(getGroupL1)])];
 
 // Stable empty array for query fallbacks. Using one shared reference (instead of
 // a fresh `[]`/`?? []` each render) keeps the piping meta references stable while
@@ -97,6 +103,9 @@ export const Route = createFileRoute("/piping")({
     // paint. `prefetchQuery` never rejects, so no access-error guard is needed.
     if (projectId !== null) {
       context.queryClient.prefetchQuery(
+        rolledUpCbsItemIdsQueryOptions(projectId),
+      );
+      context.queryClient.prefetchQuery(
         cbsItemsByL1FilteredQueryOptions({
           l1Values: PIPING_CRAFT_L1,
           projectId,
@@ -160,7 +169,7 @@ function PipingPage() {
   // granted. Not prefetched — nothing needs it until a row is edited.
   const { data: catalogItems = EMPTY } = useQuery(
     cbsItemsByL1FilteredQueryOptions({
-      l1Values: PIPING_FAB_L1,
+      l1Values: PIPING_CATALOG_L1,
       projectId: null,
     }),
   );
@@ -168,6 +177,16 @@ function PipingPage() {
     () => catalogItems.map(toCbsOption),
     [catalogItems],
   );
+  const { data: rolledUpIds = EMPTY } = useQuery({
+    ...rolledUpCbsItemIdsQueryOptions(projectId ?? 0),
+    enabled: projectId !== null,
+  });
+  const rolledUpCbsCodes = React.useMemo(() => {
+    const ids = new Set<number>(rolledUpIds);
+    return new Set(
+      catalogItems.filter((i) => ids.has(i.id)).map((i) => i.displayCode),
+    );
+  }, [catalogItems, rolledUpIds]);
 
   const supportLaborRows = React.useMemo(
     () =>
@@ -187,6 +206,7 @@ function PipingPage() {
       icon={disciplineById.piping.icon}
       cbsOptions={cbsOptions}
       catalogCbsOptions={catalogCbsOptions}
+      rolledUpCbsCodes={rolledUpCbsCodes}
       pipingGroups={pipingGroups}
       supportLaborInitialRows={supportLaborRows}
       roleOptions={roleData?.roleOptions ?? EMPTY}

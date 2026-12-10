@@ -12,8 +12,9 @@
  * a single write, so the two lists can't disagree after a failed save.
  */
 import { flattenCbsTree } from "./flatten";
+import { cbsAncestorCodes, parseCbsDisplayCode } from "./codes";
 import { getNodeSelectionState } from "./selection";
-import { type CbsTreeNode } from "./types";
+import { BACKBONE_TYPE, LEVEL_DEFAULT, type CbsTreeNode } from "./types";
 
 export type CbsGrantDelta = {
   addIds: number[];
@@ -40,6 +41,36 @@ export function foldedCbsItems(
     for (const id of descendantsOf(n)) folded.set(id, n);
   }
   return folded;
+}
+
+/**
+ * The rolled-up code holding `displayCode`, if any: what a project that has
+ * rolled it up books to instead. The outermost one when they nest, matching
+ * `foldedCbsItems`, for callers with a code and no tree.
+ */
+export function rolledUpParentCode(
+  displayCode: string,
+  rolledUpCodes: ReadonlySet<string>,
+): string | undefined {
+  if (rolledUpCodes.size === 0) return undefined;
+  // `cbsAncestorCodes` starts a level up, but the tree also hangs a priced
+  // line under its own account's roll-up row: 650-LB-1200-00-L is a child of
+  // 650-LB-1200-00-0. So is 620-LB-1200-ST-L, a code's levels ending at its
+  // first "00".
+  const { l1, l2, l3, l4, l5, l6 } = parseCbsDisplayCode(displayCode);
+  const segs = [l2, l3, l4, l5];
+  const end = segs.indexOf(LEVEL_DEFAULT);
+  const [a, b, c, d] = segs.map((s, i) =>
+    end >= 0 && i > end ? LEVEL_DEFAULT : s,
+  );
+  const above = [
+    `${l1}-${a}-${b}${c}-${d}-${BACKBONE_TYPE}`,
+    // The unsized alloys keep the schedule on the parent: 655-LB-10ER-ST-L
+    // is under 655-LB-1000-ST-L.
+    `${l1}-${l2}-${l3}${LEVEL_DEFAULT}-${l5}-${l6}`,
+    ...cbsAncestorCodes(displayCode),
+  ].filter((code) => code !== displayCode && rolledUpCodes.has(code));
+  return above[above.length - 1];
 }
 
 /** Granted ids plus the folded ones, which their rolled-up parent covers. */

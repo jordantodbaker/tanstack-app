@@ -33,6 +33,8 @@ export type FefTableMeta = {
   cbsOptions?: CbsOption[];
   /** Piping: every fabrication code, granted or not. See `WriteCtx`. */
   catalogCbsOptions?: CbsOption[];
+  /** Piping: codes rolled up on Setup. See `WriteCtx`. */
+  rolledUpCbsCodes?: ReadonlySet<string>;
   weldGroupOptions?: string[];
   weldGroupMaterialMap?: Record<
     string,

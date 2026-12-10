@@ -52,6 +52,7 @@ export function PipingDisciplinePage({
   icon,
   cbsOptions,
   catalogCbsOptions,
+  rolledUpCbsCodes,
   pipingGroups,
   serverPagination,
   supportLaborInitialRows,
@@ -68,6 +69,8 @@ export function PipingDisciplinePage({
   /** Every fabrication code, granted or not — what a Shop/Field change can
    *  land on when the project wasn't granted the other side. */
   catalogCbsOptions?: CbsOption[];
+  /** Codes the project has rolled up on Setup. */
+  rolledUpCbsCodes?: ReadonlySet<string>;
   pipingGroups: PipingGroup[];
   serverPagination?: ServerPagination;
   supportLaborInitialRows?: FefRow[];
@@ -141,6 +144,7 @@ export function PipingDisciplinePage({
     () => ({
       cbsOptions,
       catalogCbsOptions,
+      rolledUpCbsCodes,
       weldGroupOptions,
       weldGroupMaterialMap,
       roleOptions,
@@ -154,6 +158,7 @@ export function PipingDisciplinePage({
     [
       cbsOptions,
       catalogCbsOptions,
+      rolledUpCbsCodes,
       weldGroupOptions,
       weldGroupMaterialMap,
       roleOptions,

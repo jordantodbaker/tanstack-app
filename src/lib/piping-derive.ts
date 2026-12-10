@@ -293,6 +293,20 @@ export function pipingRowCodes(
   ];
 }
 
+/** Small-bore nominal sizes, whose codes don't all read back as tenths. */
+const SMALL_SIZES = ["0.25", "0.375", "0.5", "0.75", "1", "1.25", "1.5", "2", "2.5"];
+
+/** The nominal size a code names ("12", "0.75"), or "" when it names none. */
+export function pipingCodeSize(code: PipingCodeParts): string {
+  if (!code.size || isUnsized(code.l1)) return "";
+  if (code.bore === "SB") {
+    return (
+      SMALL_SIZES.find((s) => pipingSizeCode(s, "SB") === code.size) ?? ""
+    );
+  }
+  return String(Number(code.size));
+}
+
 /** The row fields a resolved CBS item stamps onto a piping row. */
 export type CbsStamp = { id: string; name: string; unit: string };
 

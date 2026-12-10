@@ -13,6 +13,7 @@ import {
   planCbsRollUp,
   planCbsToggle,
   planCbsUnroll,
+  rolledUpParentCode,
   uncoveredBookedCbsIds,
 } from "./rollup-plan";
 
@@ -141,5 +142,32 @@ describe("applyCbsGrantDelta", () => {
     expect([...next.granted]).toEqual([sys.id]);
     expect([...next.rolledUp]).toEqual([sys.id]);
     expect([...granted]).toEqual([a.id]);
+  });
+});
+
+describe("rolledUpParentCode", () => {
+  const at = (code: string, ...rolled: string[]) =>
+    rolledUpParentCode(code, new Set(rolled));
+
+  it("finds the roll-up above a code, at any level", () => {
+    expect(at("650-LB-12ER-ST-L", "650-LB-1200-00-0")).toBe("650-LB-1200-00-0");
+    expect(at("650-LB-12ER-ST-L", "600-00-0000-00-0")).toBe("600-00-0000-00-0");
+  });
+
+  it("counts an account's own roll-up row as above its priced line", () => {
+    expect(at("650-LB-1200-00-L", "650-LB-1200-00-0")).toBe("650-LB-1200-00-0");
+    expect(at("620-LB-1200-ST-L", "620-LB-1200-00-0")).toBe("620-LB-1200-00-0");
+    expect(at("655-LB-10ER-ST-L", "655-LB-1000-ST-L")).toBe("655-LB-1000-ST-L");
+  });
+
+  it("takes the outermost of two", () => {
+    expect(
+      at("650-LB-12ER-ST-L", "650-LB-0000-00-0", "650-00-0000-00-0"),
+    ).toBe("650-00-0000-00-0");
+  });
+
+  it("finds nothing for the roll-up itself or another branch", () => {
+    expect(at("650-00-0000-00-0", "650-00-0000-00-0")).toBeUndefined();
+    expect(at("620-LB-1200-ST-L", "650-00-0000-00-0")).toBeUndefined();
   });
 });

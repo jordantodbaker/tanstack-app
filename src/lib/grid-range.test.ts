@@ -668,6 +668,93 @@ describe("Shop / Field on a row with no weld group", () => {
   });
 });
 
+describe("piping rows beneath a rolled-up code", () => {
+  const item = (displayCode: string, name: string, uom = "LF") => ({
+    displayCode,
+    costCode: displayCode.replaceAll("-", ""),
+    name,
+    uom,
+    displayDescription: null,
+  });
+  const PARENT = item("650-00-0000-00-0", "Install Carbon Steel*");
+  const FIELD = item("650-LB-12ER-ST-L", "Erect 12 ST");
+  const SIZED = item("650-LB-1200-00-L", "Install 12");
+  const SIZED_UP = item("650-LB-1200-00-0", "Install 12*");
+  const BORE = item("650-LB-0000-00-L", "Install LB");
+  const SHOP = item("620-LB-1200-ST-L", "Shop 12 ST", "DI");
+  const catalogCbsOptions = [PARENT, FIELD, SIZED, SIZED_UP, BORE, SHOP];
+  const rolled = (code: string, granted = [PARENT]): WriteCtx => ({
+    ...ctx,
+    cbsOptions: granted,
+    catalogCbsOptions,
+    rolledUpCbsCodes: new Set([code]),
+  });
+  const write = (
+    row: ReturnType<typeof makeFefRow>,
+    col: string,
+    value: string,
+    c: WriteCtx,
+  ) => ({ ...row, ...resolveCellWrite(col, value, row, c) });
+
+  it("takes the parent, and can still switch side and back", () => {
+    const c = rolled(PARENT.displayCode);
+    const start = makeFefRow({ id: FIELD.displayCode, name: FIELD.name });
+    const field = write(start, "shopField", "Field", c);
+    expect(field).toMatchObject({
+      id: PARENT.displayCode,
+      name: PARENT.name,
+      unit: "LF",
+      size: "12",
+      boreSize: "LB",
+      fabricateErect: "Erect",
+    });
+    const shop = write(field, "shopField", "Shop", c);
+    expect(shop).toMatchObject({ id: SHOP.displayCode, unit: "DI" });
+    expect(write(shop, "shopField", "Field", c).id).toBe(PARENT.displayCode);
+  });
+
+  it("takes the parent on a row typed from scratch", () => {
+    const c: WriteCtx = {
+      ...rolled(PARENT.displayCode),
+      weldGroupMaterialMap: { CS: { shopCode: "620", installCode: "650" } },
+    };
+    const row = makeFefRow({ weldGroupDescription: "CS", size: "12", boreSize: "LB" });
+    expect(write(row, "shopField", "Field", c).id).toBe(PARENT.displayCode);
+  });
+
+  it("goes back to the detailed code once the roll-up is undone", () => {
+    const c = rolled(PARENT.displayCode);
+    const field = write(
+      makeFefRow({ id: FIELD.displayCode }),
+      "shopField",
+      "Field",
+      c,
+    );
+    const undone = { ...c, cbsOptions: [SIZED], rolledUpCbsCodes: new Set<string>() };
+    expect(write(field, "shopField", "Field", undone).id).toBe(
+      SIZED.displayCode,
+    );
+  });
+
+  it("beats a broader code the project is granted", () => {
+    const c = rolled(SIZED_UP.displayCode, [BORE, SIZED_UP]);
+    const row = makeFefRow({ id: FIELD.displayCode });
+    expect(write(row, "shopField", "Field", c).id).toBe(SIZED_UP.displayCode);
+  });
+
+  it("folds an account's own priced line too", () => {
+    const c = rolled(SIZED_UP.displayCode, [SIZED_UP]);
+    const row = makeFefRow({ id: SIZED.displayCode });
+    expect(write(row, "shopField", "Field", c).id).toBe(SIZED_UP.displayCode);
+  });
+
+  it("leaves rows outside the branch alone", () => {
+    const c = rolled(PARENT.displayCode);
+    const row = makeFefRow({ id: SHOP.displayCode });
+    expect(write(row, "shopField", "Shop", c).id).toBe(SHOP.displayCode);
+  });
+});
+
 describe("indexed option lookups", () => {
   // The resolvers moved from Array.find to prebuilt Maps. Array.find returns
   // the EARLIEST match, so duplicate keys must still resolve to the first

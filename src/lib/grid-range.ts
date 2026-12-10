@@ -26,6 +26,7 @@
  * as well as to the column defs.
  */
 import type { CbsOption, FefRow } from "./types";
+import { rolledUpParentCode } from "./cbs/rollup-plan";
 import { crewMixAverageRate } from "./crew-mix-rate";
 import {
   cleanNumber,
@@ -39,6 +40,7 @@ import {
 } from "./fef-derive";
 import {
   CLEARED_CBS_STAMP,
+  pipingCodeSize,
   deriveLaborHours,
   parsePipingCode,
   pipingRowCodes,
@@ -98,6 +100,9 @@ export type WriteCtx = {
   /** Piping: every fabrication code, granted or not — where a derived code
    *  is found when the project's own `cbsOptions` hold no match. */
   catalogCbsOptions?: CbsOption[];
+  /** Piping: display codes the project has rolled up on Setup. A row that
+   *  works out to a code beneath one takes it instead. */
+  rolledUpCbsCodes?: ReadonlySet<string>;
   crewMixOptions: CrewMixLookup[];
   /** Piping (task code, size) → labor factor; absent on non-piping sheets. */
   pipingFactorLookup?: PipingFactorLookup;
@@ -118,6 +123,7 @@ type WriteCtxSource = {
   areaOptions?: AreaOption[];
   cbsOptions?: CbsOption[];
   catalogCbsOptions?: CbsOption[];
+  rolledUpCbsCodes?: ReadonlySet<string>;
   crewMixOptions?: CrewMixLookup[];
   pipingFactorLookup?: PipingFactorLookup;
   weldGroupMaterialMap?: Record<
@@ -142,6 +148,7 @@ export function writeCtxFromMeta(meta: WriteCtxSource | undefined): WriteCtx {
     areaOptions: meta?.areaOptions ?? [],
     cbsOptions: meta?.cbsOptions ?? [],
     catalogCbsOptions: meta?.catalogCbsOptions,
+    rolledUpCbsCodes: meta?.rolledUpCbsCodes,
     crewMixOptions: meta?.crewMixOptions ?? [],
     // Sheet-specific lookups; present only on the sheet that uses them, which
     // is also how a write tells a piping row from a steel one.
@@ -244,6 +251,8 @@ type WriteIndex = {
   cbsByExactCostCode: Map<string, CbsOption>;
   /** As above, over `catalogCbsOptions`. */
   catalogByExactCostCode: Map<string, CbsOption>;
+  catalogByDisplayCode: Map<string, CbsOption>;
+  rolledUpCodes: ReadonlySet<string>;
   /** Trimmed + lowercased area id *or* label -> the stored area id. */
   areaIdByText: Map<string, string>;
   /** Area id -> its display label (the copy / sort read path). */
@@ -292,6 +301,8 @@ function buildWriteIndex(ctx: WriteCtx): WriteIndex {
     cbsByName: new Map(),
     cbsByExactCostCode: new Map(),
     catalogByExactCostCode: new Map(),
+    catalogByDisplayCode: new Map(),
+    rolledUpCodes: ctx.rolledUpCbsCodes ?? new Set(),
     areaIdByText: new Map(),
     areaLabelById: new Map(),
     roleByLowerName: new Map(),
@@ -313,6 +324,7 @@ function buildWriteIndex(ctx: WriteCtx): WriteIndex {
   }
   for (const o of ctx.catalogCbsOptions ?? []) {
     if (o.costCode) setFirst(idx.catalogByExactCostCode, o.costCode, o);
+    setFirst(idx.catalogByDisplayCode, normalizeCode(o.displayCode), o);
   }
   for (const o of ctx.areaOptions) {
     // Id before label, per option: `find` tested both on each option before
@@ -417,13 +429,44 @@ function laborHoursFor(row: FefRow, ctx: WriteCtx): string {
     : computeLaborHours(row.quantity, row.laborFactor);
 }
 
+/** The rolled-up parent a project books `item` to, if it has rolled one up. */
+function rolledUpParent(
+  item: CbsOption,
+  idx: WriteIndex,
+): CbsOption | undefined {
+  const code = rolledUpParentCode(item.displayCode, idx.rolledUpCodes);
+  if (!code) return undefined;
+  const key = normalizeCode(code);
+  return idx.cbsByDisplayCode.get(key) ?? idx.catalogByDisplayCode.get(key);
+}
+
+/** The item for the first of `codes` the project can book to, then the first
+ *  the CBS holds at all. A code beneath a roll-up is booked to the parent. */
+function resolvePipingItem(
+  codes: string[],
+  idx: WriteIndex,
+): { item: CbsOption; rolledUp: boolean } | undefined {
+  for (const c of codes) {
+    const granted = idx.cbsByExactCostCode.get(c);
+    const item = granted ?? idx.catalogByExactCostCode.get(c);
+    const parent = item && rolledUpParent(item, idx);
+    if (parent) return { item: parent, rolledUp: true };
+    if (granted) return { item: granted, rolledUp: false };
+  }
+  for (const c of codes) {
+    const item = idx.catalogByExactCostCode.get(c);
+    if (item) return { item, rolledUp: false };
+  }
+  return undefined;
+}
+
 /**
  * The CBS item a piping row should carry in `series`, as a patch. `row` is
  * the row as edited — but still holding its old code, which fills in what its
  * other columns leave blank (see `pipingRowCodes`).
  *
- * A code the project is granted wins, at any rung; failing that, any code the
- * CBS holds, which Setup then flags as booked but not granted. Only a row
+ * A code the project is granted or has rolled up wins, at any rung; failing
+ * that, any code the CBS holds, which Setup then flags as booked but not granted. Only a row
  * whose own columns name a code no-one holds is cleared: keeping the item
  * would contradict the inputs beside it. One worked out from the old code
  * alone is left as it was.
@@ -439,22 +482,36 @@ function cbsStamp(
   const code = parsed && !feFromCode ? { ...parsed, feCode: undefined } : parsed;
   const codes = pipingRowCodes(row, series, code);
   if (codes.length === 0) return {};
-  for (const catalog of [idx.cbsByExactCostCode, idx.catalogByExactCostCode]) {
-    for (const c of codes) {
-      const item = catalog.get(c);
-      if (!item) continue;
-      const patch: Partial<FefRow> = {
-        id: item.displayCode,
-        name: item.name,
-        unit: item.uom,
-      };
-      // An imported row's description is often just the old item's name; a
-      // description anyone wrote is left alone.
-      if (row.description !== "" && row.description === row.name) {
-        patch.description = item.name;
-      }
-      return patch;
+  const found = resolvePipingItem(codes, idx);
+  if (found) {
+    const { item } = found;
+    const patch: Partial<FefRow> = {
+      id: item.displayCode,
+      name: item.name,
+      unit: item.uom,
+    };
+    // An imported row's description is often just the old item's name; a
+    // description anyone wrote is left alone.
+    if (row.description !== "" && row.description === row.name) {
+      patch.description = item.name;
     }
+    if (found.rolledUp) {
+      // The parent's code doesn't say what the detailed one did. Keep it in
+      // the row's own columns, or a later Shop/Field change has nothing to
+      // go on.
+      if (row.metallurgyCode === "") patch.metallurgyCode = series;
+      if (code) {
+        if (row.boreSize === "") patch.boreSize = code.bore;
+        const size = pipingCodeSize(code);
+        if (row.size === "" && computeBoreSize(size) === code.bore) {
+          patch.size = size;
+        }
+        if (row.fabricateErect === "" && code.feCode) {
+          patch.fabricateErect = code.feCode === "FB" ? "Fabricate" : "Erect";
+        }
+      }
+    }
+    return patch;
   }
   return row.weldGroupDescription && row.boreSize ? { ...CLEARED_CBS_STAMP } : {};
 }
@@ -693,7 +750,11 @@ export function deriveRowPatch(
       // No weld group to look up: the same material's series on the side
       // picked, read off the row's own code.
       const metallurgyCode =
-        mapped || pipingSeriesFor(code?.l1 ?? row.metallurgyCode, value);
+        mapped || pipingSeriesFor(
+          // A rolled-up parent's code has no parts, but still names its L1.
+          code?.l1 ?? (row.metallurgyCode || row.id.slice(0, 3)),
+          value,
+        );
       const patch: Partial<FefRow> = { shopField: value, metallurgyCode };
       if (!metallurgyCode) return patch;
       // Shop codes don't say Fabricate or Erect. Note what the field code

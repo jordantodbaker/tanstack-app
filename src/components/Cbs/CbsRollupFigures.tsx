@@ -52,9 +52,11 @@ export const COLS: readonly Col[] = [
   { key: "qty", label: "Qty", width: "w-24" },
   { key: "uom", label: "UOM", width: "w-16", left: true },
   { key: "hours", label: "Hours", width: "w-20" },
-  { key: "labor", label: "Labor $", width: "w-28" },
-  { key: "material", label: "Material $", width: "w-28" },
-  { key: "total", label: "Total $", width: "w-28" },
+  { key: "labor", label: "Labor $", width: "w-24" },
+  { key: "material", label: "Material $", width: "w-24" },
+  { key: "equipment", label: "Equip $", width: "w-24" },
+  { key: "subcontract", label: "Sub $", width: "w-24" },
+  { key: "total", label: "Total $", width: "w-24" },
 ];
 
 export const COMPARE_COLS: readonly Col[] = [
@@ -122,9 +124,11 @@ export function CatalogUomCells({ uom }: { uom: string }) {
         {uom}
       </span>
       <span className={cell("w-20")} />
-      <span className={cell("w-28")} />
-      <span className={cell("w-28")} />
-      <span className={cell("w-28")} />
+      <span className={cell("w-24")} />
+      <span className={cell("w-24")} />
+      <span className={cell("w-24")} />
+      <span className={cell("w-24")} />
+      <span className={cell("w-24")} />
     </span>
   );
 }
@@ -144,9 +148,11 @@ export function Figures({ rollup }: { rollup: CbsRollup | undefined }) {
       <span className={cell("w-20")}>
         {total.laborHours ? formatNumber(total.laborHours, 1) : ""}
       </span>
-      <span className={cell("w-28")}>{dollars(total.labor)}</span>
-      <span className={cell("w-28")}>{dollars(total.material)}</span>
-      <span className={cell("w-28", "font-semibold")} title={ownNote}>
+      <span className={cell("w-24")}>{dollars(total.labor)}</span>
+      <span className={cell("w-24")}>{dollars(total.material)}</span>
+      <span className={cell("w-24")}>{dollars(total.equipment)}</span>
+      <span className={cell("w-24")}>{dollars(total.subcontract)}</span>
+      <span className={cell("w-24", "font-semibold")} title={ownNote}>
         {formatWholeCurrency(cbsAmountsTotal(total))}
       </span>
     </span>

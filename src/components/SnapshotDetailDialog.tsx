@@ -157,6 +157,26 @@ function SnapshotDetailBody({
             asMoney
           />
           <VarianceStat
+            label="Total equipment"
+            snapshot={sumValues(totals.direct?.equipment.byDigit ?? {})}
+            current={
+              liveTotals
+                ? sumValues(liveTotals.direct?.equipment.byDigit ?? {})
+                : null
+            }
+            asMoney
+          />
+          <VarianceStat
+            label="Total subcontracts"
+            snapshot={sumValues(totals.direct?.subcontract.byDigit ?? {})}
+            current={
+              liveTotals
+                ? sumValues(liveTotals.direct?.subcontract.byDigit ?? {})
+                : null
+            }
+            asMoney
+          />
+          <VarianceStat
             label="Craft support labor"
             snapshot={totals.craftSupportLabor}
             current={liveTotals?.craftSupportLabor ?? null}

@@ -50,13 +50,16 @@ export function BudgetSection() {
     return map;
   }, [data]);
 
-  // Live working-estimate total (labor + materials by L1) for the
+  // Live working-estimate total (every direct cost by L1) for the
   // as-bid-vs-working delta. Same metric `bacByL1` sums on the server.
   const workingTotal = React.useMemo(() => {
     if (!liveTotals) return null;
     let n = 0;
     for (const v of Object.values(liveTotals.laborByL1)) n += v;
     for (const v of Object.values(liveTotals.materialsByL1)) n += v;
+    for (const kind of Object.values(liveTotals.direct ?? {})) {
+      for (const v of Object.values(kind.byL1)) n += v;
+    }
     return n;
   }, [liveTotals]);
 

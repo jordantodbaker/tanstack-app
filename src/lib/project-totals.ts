@@ -12,6 +12,13 @@ export type AreaTotals = {
 
 import { FEF_ROW_STRING_FIELDS, isTakeOffRowInvalid } from "./fef-helpers";
 
+/** One cost kind, bucketed the same three ways as labor and materials. */
+export type CostBuckets = {
+  byDigit: Record<string, number>;
+  byL1: Record<string, number>;
+  byL1L2: Record<string, number>;
+};
+
 export type ProjectFefRowTotals = {
   laborByDigit: Record<string, number>;
   laborHoursByDigit: Record<string, number>;
@@ -39,6 +46,11 @@ export type ProjectFefRowTotals = {
   laborHoursByL1L2: Record<string, number>;
   quantityByL1L2: Record<string, number>;
   materialsByL1L2: Record<string, number>;
+  /**
+   * Imported equipment and subcontract costs (the EQUIPMENT / SUBCONTRACT row
+   * sections). Optional: snapshots cached before those existed lack it.
+   */
+  direct?: { equipment: CostBuckets; subcontract: CostBuckets };
   byArea: AreaTotals[];
   /**
    * Count of Take Off rows per discipline that have user-entered data but
@@ -120,6 +132,10 @@ export function accumulateProjectTotals(
   const laborHoursByL1L2: Record<string, number> = {};
   const quantityByL1L2: Record<string, number> = {};
   const materialsByL1L2: Record<string, number> = {};
+  const direct = {
+    equipment: { byDigit: {}, byL1: {}, byL1L2: {} } as CostBuckets,
+    subcontract: { byDigit: {}, byL1: {}, byL1L2: {} } as CostBuckets,
+  };
   const invalidByDiscipline: Record<string, number> = {};
   // Area roll-up — mutable Maps during accumulation, serialized to a stable
   // array at the end.
@@ -229,6 +245,16 @@ export function accumulateProjectTotals(
         }
         if (matValue > 0) bumpAreaDirect(areaId, digit, matValue);
       }
+    } else if (r.section === "EQUIPMENT" || r.section === "SUBCONTRACT") {
+      if (Number.isFinite(qty) && Number.isFinite(matCost) && digit) {
+        const cost = qty * matCost;
+        const into =
+          r.section === "EQUIPMENT" ? direct.equipment : direct.subcontract;
+        into.byDigit[digit] = (into.byDigit[digit] ?? 0) + cost;
+        if (l1) into.byL1[l1] = (into.byL1[l1] ?? 0) + cost;
+        if (l1l2) into.byL1L2[l1l2] = (into.byL1L2[l1l2] ?? 0) + cost;
+        if (cost > 0) bumpAreaDirect(areaId, digit, cost);
+      }
     }
   }
 
@@ -255,6 +281,7 @@ export function accumulateProjectTotals(
     laborHoursByL1L2,
     quantityByL1L2,
     materialsByL1L2,
+    direct,
     byArea,
     invalidByDiscipline,
   };

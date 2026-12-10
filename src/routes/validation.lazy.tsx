@@ -72,7 +72,13 @@ function ValidationPage() {
     const labor = digit !== null ? (dbTotals?.laborByDigit[digit] ?? 0) : 0;
     const material =
       digit !== null ? (dbTotals?.materialsByDigit[digit] ?? 0) : 0;
-    return { label, digit, labor, material, total: labor + material };
+    // Imported equipment and subcontract costs count in the total.
+    const other =
+      digit !== null
+        ? (dbTotals?.direct?.equipment.byDigit[digit] ?? 0) +
+          (dbTotals?.direct?.subcontract.byDigit[digit] ?? 0)
+        : 0;
+    return { label, digit, labor, material, total: labor + material + other };
   });
 
   const disciplinesTotal = disciplineData.reduce((acc, d) => acc + d.total, 0);

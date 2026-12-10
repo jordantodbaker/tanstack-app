@@ -61,6 +61,8 @@ import {
 } from "~/components/Cbs/CbsRollupFigures";
 import { CbsRollupTotalsBar } from "~/components/Cbs/CbsRollupTotalsBar";
 import { VersionPicker } from "~/components/VersionPicker";
+import { ImportEstimateDialog } from "~/components/ImportEstimateDialog";
+import type { ImportResult } from "~/utils/estimateImport";
 
 export const Route = createFileRoute("/setup")({
   // Setup configures project-level allow-lists — admin-only. Non-admins are
@@ -80,10 +82,25 @@ export const Route = createFileRoute("/setup")({
 
 const NO_ROWS: CbsTreeRow[] = [];
 
+/**
+ * The shared Checkbox's invisible click area reaches 12px out to each side,
+ * which here would lie over the chevron and the roll-up button and take their
+ * clicks. A larger box with a 4px reach stays clear of both.
+ */
+const CHECKBOX_CLASS =
+  "size-5 border-current/50 bg-white/80 after:-inset-x-1 after:-inset-y-1";
+
 function SetupPage() {
   const catalogQuery = useQuery(cbsCatalogQueryOptions());
   const catalog = catalogQuery.data ?? NO_ROWS;
   const { projectId } = useSelectedProject();
+  const { setVersionId } = useSelectedVersion();
+  // An import grants codes on the server; a fresh editor picks them up.
+  const [imported, setImported] = React.useState<{
+    count: number;
+    projectId: number | null;
+    result: ImportResult | null;
+  }>({ count: 0, projectId: null, result: null });
   // Setup decides which codes a project may estimate against, so a retired
   // account must not be grantable in the first place. Filtered here rather
   // than in the query because the same catalog feeds the CBS Dictionary, which
@@ -110,7 +127,29 @@ function SetupPage() {
           Project:
         </label>
         <ProjectSelect id="setup-project" />
+        {projectId !== null && (
+          <ImportEstimateDialog
+            key={projectId}
+            projectId={projectId}
+            onImported={(result) => {
+              setVersionId(result.versionId);
+              setImported((i) => ({ count: i.count + 1, projectId, result }));
+            }}
+          />
+        )}
       </div>
+
+      {imported.result && imported.projectId === projectId && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900"
+        >
+          Imported {imported.result.rowCount.toLocaleString()} rows as v
+          {imported.result.versionNumber} and granted{" "}
+          {imported.result.grantedCount.toLocaleString()} new code
+          {imported.result.grantedCount === 1 ? "" : "s"}.
+        </p>
+      )}
 
       {projectId === null ? (
         <p className="text-sm text-slate-500">
@@ -119,7 +158,7 @@ function SetupPage() {
         </p>
       ) : (
         <CbsTreeEditorLoader
-          key={projectId}
+          key={`${projectId}:${imported.count}`}
           projectId={projectId}
           tree={tree}
           items={items}
@@ -410,7 +449,7 @@ function CbsTreeEditor({
               checked
               disabled
               aria-label={`${label} is rolled up into ${foldedInto.item.displayCode}`}
-              className="border-current/50 bg-white/80"
+              className={CHECKBOX_CLASS}
             />
           </span>
         );
@@ -419,7 +458,7 @@ function CbsTreeEditor({
       const rolled = grants.rolledUp.has(item.id);
       const booked = bookedIds.has(item.id) && !covered.has(item.id);
       return (
-        <span className="flex items-center gap-1">
+        <span className="flex items-center gap-2">
           <Checkbox
             checked={
               state === "indeterminate" ? "indeterminate" : state === "checked"
@@ -427,7 +466,7 @@ function CbsTreeEditor({
             onCheckedChange={() => toggleNode(node)}
             onClick={(e) => e.stopPropagation()}
             aria-label={`Toggle ${label}`}
-            className="border-current/50 bg-white/80"
+            className={CHECKBOX_CLASS}
           />
           {node.children.length > 0 && (
             <button
@@ -443,13 +482,14 @@ function CbsTreeEditor({
                   ? "Rolled up: tracked at this code. Click to track the codes beneath it again."
                   : "Roll up: track at this code, folding every code beneath it into it."
               }
-              className={`flex size-4 items-center justify-center rounded ${
+              // 24px to click; the negative margin keeps the row its usual height.
+              className={`-my-0.5 flex size-6 shrink-0 items-center justify-center rounded border ${
                 rolled
-                  ? "bg-violet-600 text-white"
-                  : "text-current/50 hover:bg-white/70 hover:text-current"
+                  ? "border-violet-700 bg-violet-600 text-white hover:bg-violet-700"
+                  : "border-current/30 bg-white/40 hover:bg-white/90"
               }`}
             >
-              <FoldVertical size={12} />
+              <FoldVertical size={14} />
             </button>
           )}
           {booked && (

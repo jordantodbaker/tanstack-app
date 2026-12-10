@@ -144,12 +144,23 @@ function makeRows(descriptions: string[]): SummaryRow[] {
   return descriptions.map((d) => ({ description: d, ...emptyRow() }));
 }
 
+/** A money cell: blank when there is nothing to show. */
+const money = (n: number | undefined) =>
+  n !== undefined && n > 0 ? formatMoney(n) : "";
+
 /** Build one Disciplines-section row from raw aggregate totals (digit- or L1-
  *  sourced). Derives the unit-rate and rate the same way for every row. */
 function buildSummaryRow(
   label: string,
   uom: string,
-  totals: { material: number; labor: number; hours: number; quantity: number },
+  totals: {
+    material: number;
+    labor: number;
+    hours: number;
+    quantity: number;
+    equipment?: number;
+    subcontract?: number;
+  },
   matched?: { id?: string; to?: string },
   alsoCovers?: string[],
 ): SummaryRow {
@@ -166,6 +177,8 @@ function buildSummaryRow(
     rate: rate > 0 ? formatMoney(rate) : "",
     material: material > 0 ? formatMoney(material) : "",
     totalLabor: labor > 0 ? formatMoney(labor) : "",
+    sub: money(totals.subcontract),
+    equip: money(totals.equipment),
     disciplineId: matched?.id,
     disciplineTo: matched?.to,
     alsoCovers,
@@ -245,7 +258,20 @@ export function buildSummaryRows(
       buildSummaryRow(
         label,
         uom,
-        { material, labor, hours, quantity },
+        {
+          material,
+          labor,
+          hours,
+          quantity,
+          equipment:
+            digit !== null
+              ? dbTotals?.direct?.equipment.byDigit[digit]
+              : undefined,
+          subcontract:
+            digit !== null
+              ? dbTotals?.direct?.subcontract.byDigit[digit]
+              : undefined,
+        },
         disciplineBySummaryLabel[label],
         // The combined row stands for both sheets, so its error badge has to
         // count both — otherwise an invalid grout row would be reported
@@ -296,6 +322,8 @@ export function buildSummaryRows(
         rate: rate > 0 ? formatMoney(rate) : "",
         material: materialTotal > 0 ? formatMoney(materialTotal) : "",
         totalLabor: laborTotal > 0 ? formatMoney(laborTotal) : "",
+        sub: money(dbTotals?.direct?.subcontract.byL1[l1]),
+        equip: money(dbTotals?.direct?.equipment.byL1[l1]),
       };
     },
   );
@@ -308,12 +336,16 @@ export function buildSummaryRows(
             labor: dbTotals?.laborByL1[l1] ?? 0,
             hours: dbTotals?.laborHoursByL1[l1] ?? 0,
             quantity: dbTotals?.quantityByL1[l1] ?? 0,
+            equipment: dbTotals?.direct?.equipment.byL1[l1],
+            subcontract: dbTotals?.direct?.subcontract.byL1[l1],
           }
         : {
             material: dbTotals?.materialsByL1L2[l1l2 ?? ""] ?? 0,
             labor: dbTotals?.laborByL1L2[l1l2 ?? ""] ?? 0,
             hours: dbTotals?.laborHoursByL1L2[l1l2 ?? ""] ?? 0,
             quantity: dbTotals?.quantityByL1L2[l1l2 ?? ""] ?? 0,
+            equipment: dbTotals?.direct?.equipment.byL1L2[l1l2 ?? ""],
+            subcontract: dbTotals?.direct?.subcontract.byL1L2[l1l2 ?? ""],
           };
       return buildSummaryRow(label, uom, totals);
     },

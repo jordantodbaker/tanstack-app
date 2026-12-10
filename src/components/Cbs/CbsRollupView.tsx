@@ -249,7 +249,8 @@ function RollupBody({
       <p className="mt-2 text-[11px] text-slate-400">
         Labor is hours × rate from Take Off and Support Labor; material is
         quantity × unit cost from Materials — the same pricing as the Summary
-        page. Quantity is Take Off quantity, and a parent whose children use
+        page. Equipment and subcontract costs come from an imported estimate.
+        Quantity is Take Off quantity, and a parent whose children use
         different units shows &ldquo;Mixed&rdquo; (hover for the breakdown).
         {baseData &&
           " Δ columns are this version less the one compared to; red is an increase, green a decrease. Hover a total for the earlier figure."}

@@ -68,6 +68,14 @@ export function CbsRollupTotalsBar({
       )}
       <span className={pill}>Labor {formatWholeCurrency(all.labor)}</span>
       <span className={pill}>Material {formatWholeCurrency(all.material)}</span>
+      {all.equipment !== 0 && (
+        <span className={pill}>
+          Equipment {formatWholeCurrency(all.equipment)}
+        </span>
+      )}
+      {all.subcontract !== 0 && (
+        <span className={pill}>Sub {formatWholeCurrency(all.subcontract)}</span>
+      )}
       <span className={pill}>{formatNumber(all.laborHours, 1)} hours</span>
       <span className={pill}>
         {all.rows.toLocaleString()} estimate row{all.rows === 1 ? "" : "s"}

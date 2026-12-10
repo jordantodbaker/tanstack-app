@@ -414,6 +414,10 @@ enum FefSection {
   TAKE_OFF
   SUPPORT_LABOR
   MATERIALS
+  /// Imported equipment and subcontract costs: quantity × materialCost, priced
+  /// like a Materials row. No sheet edits these, so no autosave touches them.
+  EQUIPMENT
+  SUBCONTRACT
 }
 
 model FefRow {

@@ -18,6 +18,7 @@ import {
  *   - Take Off and Support Labor rows contribute labor — hours × rate — and
  *     hours.
  *   - Materials rows contribute material — quantity × unit cost.
+ *   - Imported Equipment and Subcontract rows price the same way as Materials.
  *   - Quantity is the Take Off quantity. A Materials row prices its quantity
  *     but does not add it, because a material line usually buys what a take-off
  *     line installs and the same LF would otherwise count twice in the parent.
@@ -34,6 +35,8 @@ export type CbsAmounts = {
   laborHours: number;
   labor: number;
   material: number;
+  equipment: number;
+  subcontract: number;
   /** Take Off quantity by unit of measure. "" is a row with no unit set. */
   quantities: Record<string, number>;
   /** Estimate rows counted in. */
@@ -52,17 +55,27 @@ export type CbsEstimateLine = {
 };
 
 export function emptyCbsAmounts(): CbsAmounts {
-  return { laborHours: 0, labor: 0, material: 0, quantities: {}, rows: 0 };
+  return {
+    laborHours: 0,
+    labor: 0,
+    material: 0,
+    equipment: 0,
+    subcontract: 0,
+    quantities: {},
+    rows: 0,
+  };
 }
 
 export function cbsAmountsTotal(a: CbsAmounts): number {
-  return a.labor + a.material;
+  return a.labor + a.material + a.equipment + a.subcontract;
 }
 
 function addInto(target: CbsAmounts, add: CbsAmounts, uomFallback = "") {
   target.laborHours += add.laborHours;
   target.labor += add.labor;
   target.material += add.material;
+  target.equipment += add.equipment;
+  target.subcontract += add.subcontract;
   target.rows += add.rows;
   for (const [uom, q] of Object.entries(add.quantities)) {
     const key = uom || uomFallback;
@@ -73,6 +86,16 @@ function addInto(target: CbsAmounts, add: CbsAmounts, uomFallback = "") {
 const num = (s: string) => {
   const n = parseFloat(s);
   return Number.isFinite(n) ? n : NaN;
+};
+
+/** Sections priced quantity × unit cost, and the figure each adds to. */
+const UNIT_PRICED: Record<
+  string,
+  "material" | "equipment" | "subcontract" | undefined
+> = {
+  MATERIALS: "material",
+  EQUIPMENT: "equipment",
+  SUBCONTRACT: "subcontract",
 };
 
 /** One estimate row's contribution, priced as the Summary prices it. */
@@ -91,9 +114,10 @@ function priceLine(r: CbsEstimateLine): CbsAmounts {
   if (r.section === "TAKE_OFF" && Number.isFinite(qty) && qty > 0) {
     a.quantities[r.unit.trim()] = qty;
   }
-  if (r.section === "MATERIALS") {
+  const kind = UNIT_PRICED[r.section];
+  if (kind) {
     const cost = num(r.materialCost);
-    if (Number.isFinite(qty) && Number.isFinite(cost)) a.material = qty * cost;
+    if (Number.isFinite(qty) && Number.isFinite(cost)) a[kind] = qty * cost;
   }
   return a;
 }
@@ -104,6 +128,8 @@ function hasFigures(a: CbsAmounts): boolean {
     a.laborHours !== 0 ||
     a.labor !== 0 ||
     a.material !== 0 ||
+    a.equipment !== 0 ||
+    a.subcontract !== 0 ||
     Object.keys(a.quantities).length > 0
   );
 }
@@ -373,7 +399,9 @@ export function cbsAmountsDiffer(
   if (
     differs(x.laborHours, y.laborHours) ||
     differs(x.labor, y.labor) ||
-    differs(x.material, y.material)
+    differs(x.material, y.material) ||
+    differs(x.equipment, y.equipment) ||
+    differs(x.subcontract, y.subcontract)
   ) {
     return true;
   }

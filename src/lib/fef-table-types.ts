@@ -1,6 +1,7 @@
 import type React from "react";
 import type { ColumnFiltersState } from "@tanstack/react-table";
-import type { CbsOption, FefRow } from "~/lib/types";
+import type { FefRow } from "~/lib/types";
+import type { WriteCtx } from "~/lib/grid-range";
 
 /**
  * Shared type surface for the FEF table.
@@ -11,10 +12,7 @@ import type { CbsOption, FefRow } from "~/lib/types";
  * existing imports are unaffected.
  */
 
-export type RoleRate = { roleName: string; schedule: string; rate: number };
-
 export type TaskCodeOption = { code: string; taskDefinition: string };
-export type AreaSelectOption = { value: string; label: string };
 /** Shape shared with `SearchableSelectOption` (kept local to avoid a table-utils
  *  ↔ SearchableSelect import cycle). */
 export type SearchableSelectOptionMeta = {
@@ -22,42 +20,16 @@ export type SearchableSelectOptionMeta = {
   label: string;
   searchText?: string;
 };
-export type CrewMixOption = {
-  id: number;
-  name: string;
-  schedule: string;
-  members: { roleName: string; count: number }[];
-};
-
-export type FefTableMeta = {
-  cbsOptions?: CbsOption[];
-  /** Piping: every fabrication code, granted or not. See `WriteCtx`. */
-  catalogCbsOptions?: CbsOption[];
-  /** Piping: codes rolled up on Setup. See `WriteCtx`. */
-  rolledUpCbsCodes?: ReadonlySet<string>;
+/** The lookups a write derives through (`WriteCtx`), plus what only the cells
+ *  and the toolbar read. */
+export type FefTableMeta = Partial<WriteCtx> & {
   weldGroupOptions?: string[];
-  weldGroupMaterialMap?: Record<
-    string,
-    { shopCode: string; installCode: string }
-  >;
-  roleOptions?: string[];
-  scheduleOptions?: string[];
-  roleRates?: RoleRate[];
-  crewMixOptions?: CrewMixOption[];
   taskCodeOptions?: TaskCodeOption[];
   /** Structural-steel members (SLTO_Data) for the steel-only Task Code
    *  searchable dropdown, pre-mapped to `{ value, label, searchText }`. */
   steelMemberOptions?: SearchableSelectOptionMeta[];
-  /** Member designation → QTO UoM (SLTO_Data); fills the Unit column when a
-   *  steel Task Code is selected. */
-  steelMemberUomLookup?: Record<string, string>;
   /** Member designation → TNS/Unit (SLTO_Data); Total Tons = Quantity × this. */
   steelMemberTonsLookup?: Record<string, number>;
-  pipingFactorLookup?: Map<
-    string,
-    { unit: string; values: Map<number, number> }
-  >;
-  areaOptions?: AreaSelectOption[];
   selectedRowIndices?: Set<number>;
   onToggleRowSelected?: (rowIndex: number) => void;
   /** Optional override for the default delete behavior. Lets callers also

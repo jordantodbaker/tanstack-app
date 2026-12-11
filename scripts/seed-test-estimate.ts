@@ -18,7 +18,7 @@
 // The rows are not filler. Piping take-off rows are built the way the grid
 // builds them — pick a weld group and Shop/Field, derive the metallurgy code,
 // derive the bore from the size, then resolve the CBS stamp through the real
-// `resolveCbsStamp` — so the Name column holds what the app itself would have
+// `pipingCbsPatch` — so the Name column holds what the app itself would have
 // chosen. Every other discipline draws its CBS code from that discipline's own
 // L1 range, restricted to the items the project is actually allowed to use.
 // Labor rates are the rates that resolve for the role and schedule on the row,
@@ -33,12 +33,11 @@
 // Deterministic: the same --seed produces the same estimate.
 import "dotenv/config";
 import { prisma } from "../src/server/db";
-import {
-  deriveLaborHours,
-  fabricateErectCode,
-  pipingSizeCode,
-  resolveCbsStamp,
-} from "../src/lib/piping-derive";
+import { makeFefRow } from "../src/lib/fef-helpers";
+import { writeCtxFromMeta } from "../src/lib/grid-range";
+import { deriveLaborHours } from "../src/lib/piping-derive";
+import { PIPING_CATALOG_L1, pipingCbsPatch } from "../src/lib/piping-stamp";
+import { cbsIsActive } from "../src/lib/cbs-tree";
 import {
   packPipingFactors,
   unpackPipingFactors,
@@ -321,8 +320,39 @@ async function main() {
   // when the CBS item is marked subReporting. Writing an amount there would
   // render as a checked box the estimator cannot uncheck.
   const subReportable = new Map(cbs.map((c) => [c.displayCode, c.subReporting === true]));
-  const findByCostCode = (costCode: string) =>
-    cbs.find((c) => c.costCode === costCode);
+  // What the piping grid resolves codes against: the grants, the rest of the
+  // fabrication catalog, and the project's roll-ups.
+  const toOption = (c: {
+    displayCode: string;
+    costCode: string;
+    name: string | null;
+    uom: string;
+  }) => ({ ...c, name: c.name ?? "", displayDescription: null });
+  const rolledUp = await prisma.project.findUniqueOrThrow({
+    where: { id: project.id },
+    select: { rolledUpCbsItems: { select: { displayCode: true } } },
+  });
+  const pipingCtx = writeCtxFromMeta({
+    cbsOptions: cbs.map(toOption),
+    catalogCbsOptions: (
+      await prisma.cbsItem.findMany({
+        where: { l1: { in: PIPING_CATALOG_L1 } },
+        orderBy: { id: "asc" },
+        select: {
+          displayCode: true,
+          costCode: true,
+          name: true,
+          uom: true,
+          status: true,
+        },
+      })
+    )
+      .filter((c) => cbsIsActive(c.status))
+      .map(toOption),
+    rolledUpCbsCodes: new Set(
+      rolledUp.rolledUpCbsItems.map((i) => i.displayCode),
+    ),
+  });
 
   // ---- the revision -------------------------------------------------------
   const latest = project.estimateVersions[0];
@@ -435,13 +465,15 @@ async function main() {
         : group.installCode
       : "";
 
-    const feCode = fabricateErectCode(fabricateErect);
-    const sizeCode = pipingSizeCode(String(size), boreSize);
-    const stamp = resolveCbsStamp(
+    const stamp = pipingCbsPatch(
+      makeFefRow({
+        size: String(size),
+        boreSize,
+        fabricateErect,
+        weldGroupDescription: group?.materialClassification ?? "",
+      }),
       metallurgyCode,
-      boreSize,
-      findByCostCode,
-      feCode && sizeCode ? { sizeCode, feCode } : undefined,
+      pipingCtx,
     );
 
     const labor = laborPick("piping");
@@ -464,9 +496,9 @@ async function main() {
     rows.push({
       ...base("piping", "TAKE_OFF", i),
       ...commonRefs(),
-      cbsCode: stamp?.id ?? "",
-      name: stamp?.name ?? "",
-      unit: stamp?.unit ?? "",
+      cbsCode: stamp.id ?? "",
+      name: stamp.name ?? "",
+      unit: stamp.unit ?? "",
       description: `${pick(SYSTEMS)} line ${int(1000, 9999)}`,
       weldGroupDescription: group?.materialClassification ?? "",
       shopField,
@@ -494,7 +526,7 @@ async function main() {
       notes: rnd() < 0.15 ? "Field verify before fab" : "",
       // A flag, not a cost — and only meaningful where the CBS item allows it.
       sub:
-        stamp?.id && subReportable.get(stamp.id) && rnd() < 0.45 ? "true" : "",
+        stamp.id && subReportable.get(stamp.id) && rnd() < 0.45 ? "true" : "",
       elevation: rnd() < 0.45 ? `EL ${int(0, 120)}'-${int(0, 11)}"` : "",
       heatTrace: rnd() < 0.12 ? "HT-1" : "",
     });

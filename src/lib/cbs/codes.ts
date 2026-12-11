@@ -57,7 +57,9 @@ export function getGroupL1(l1: string): string {
  * suffixes don't count): 601-05-1050-00 → "601|05|10|50", and its ancestors
  * are "601|05|10", "601|05", "601", then the group root "600".
  */
-export function lineage(item: CbsTreeItem): {
+export function lineage(
+  item: Pick<CbsTreeItem, "l1" | "l2" | "l3" | "l4" | "l5" | "l6">,
+): {
   key: string;
   ancestors: string[];
   level: number;
@@ -80,9 +82,16 @@ export function lineage(item: CbsTreeItem): {
 }
 
 /**
- * Every summary code that could sit above `displayCode`, nearest first: each
- * level's code with the deeper segments zeroed, in the row's own cost type and
- * then the "0" backbone, finishing with the division root.
+ * Every code that could sit above `displayCode`, nearest first: a priced
+ * line's own "0" roll-up, then each level's code with the deeper segments
+ * zeroed, in the row's own cost type and then the "0" backbone, finishing with
+ * the division root.
+ *
+ * This is `buildCbsTree`'s parent rule for callers with a code and no tree,
+ * and must name every parent the tree would pick; `cbs-tree.test.ts` holds the
+ * two together. A level's code may also keep the row's own last segment: a
+ * code's levels end at its first "00" (see `lineage`), so 655-LB-1000-ST-L is
+ * the level above 655-LB-10ER-ST-L.
  *
  * Both cost types at every level, because that is the order `buildCbsTree`
  * looks in — and only one of the pair usually exists. "Superintendents - Civil"
@@ -103,26 +112,26 @@ export function cbsAncestorCodes(displayCode: string): string[] {
   const types =
     item.l6 === BACKBONE_TYPE ? [BACKBONE_TYPE] : [item.l6, BACKBONE_TYPE];
   const out: string[] = [];
-  const push = (l1: string, z: readonly string[]) => {
-    for (const t of types) {
-      out.push(`${l1}-${z[0]}-${z[1]}${z[2]}-${z[3]}-${t}`);
+  const push = (l1: string, z: readonly string[], t: string) =>
+    out.push(`${l1}-${z[0]}-${z[1]}${z[2]}-${z[3]}-${t}`);
+  const marker = segs[3];
+  // Level `d`'s code, and the same carrying the row's last segment.
+  const pushLevel = (d: number, ts: readonly string[]) => {
+    const z = segs.map((seg, i) => (i < d ? seg : LEVEL_DEFAULT));
+    for (const t of ts) {
+      push(item.l1, z, t);
+      if (d < segs.length - 1 && marker !== LEVEL_DEFAULT) {
+        push(item.l1, [z[0], z[1], z[2], marker], t);
+      }
     }
   };
 
-  for (let d = depth - 1; d >= 0; d--) {
-    push(
-      item.l1,
-      segs.map((seg, i) => (i < d ? seg : LEVEL_DEFAULT)),
-    );
-  }
+  if (item.l6 !== BACKBONE_TYPE) pushLevel(depth, [BACKBONE_TYPE]);
+  for (let d = depth - 1; d >= 0; d--) pushLevel(d, types);
   // The division root, which closes every chain. A row that IS the root names
   // itself here; the filter below drops that.
-  push(getGroupL1(item.l1), [
-    LEVEL_DEFAULT,
-    LEVEL_DEFAULT,
-    LEVEL_DEFAULT,
-    LEVEL_DEFAULT,
-  ]);
+  const root = segs.map(() => LEVEL_DEFAULT);
+  for (const t of types) push(getGroupL1(item.l1), root, t);
   return [...new Set(out)].filter((c) => c !== displayCode);
 }
 
@@ -135,7 +144,7 @@ export function getCbsLevel(item: CbsTreeItem): number {
   return lineage(item).level;
 }
 
-export function costType(item: CbsTreeItem): string {
+export function costType(item: Pick<CbsTreeItem, "l6">): string {
   return item.l6 || BACKBONE_TYPE;
 }
 
@@ -254,12 +263,16 @@ export function sortCbsItems<T extends CbsTreeItem>(items: readonly T[]): T[] {
 export function cbsWithoutLeafContext<
   T extends { displayCode: string; context?: boolean },
 >(rows: readonly T[]): T[] {
-  const codes = new Set(rows.map((r) => r.displayCode));
-  return rows.filter((r) => {
-    if (!r.context) return true;
-    const cut = r.displayCode.lastIndexOf("-");
-    const type = r.displayCode.slice(cut + 1);
-    if (type === BACKBONE_TYPE) return true;
-    return !codes.has(`${r.displayCode.slice(0, cut + 1)}${BACKBONE_TYPE}`);
-  });
+  const at = (code: string) => lineage(parseCbsDisplayCode(code)).key;
+  const rollUps = new Set(
+    rows
+      .filter((r) => r.displayCode.endsWith(`-${BACKBONE_TYPE}`))
+      .map((r) => at(r.displayCode)),
+  );
+  return rows.filter(
+    (r) =>
+      !r.context ||
+      r.displayCode.endsWith(`-${BACKBONE_TYPE}`) ||
+      !rollUps.has(at(r.displayCode)),
+  );
 }

@@ -255,15 +255,10 @@ export function CbsDictionaryBrowser({
 
   // Deep link: open the path down to the code, then select it.
   //
-  // The path is read off the built tree, not computed from the code. The
-  // tree does not always hang a row where its code says: a typed line sits
-  // under its own account's "-0" roll-up, the pipe shop's size variants sit
-  // under their bore account through a shared lineage key, and a row whose
-  // roll-up is absent collapses up to whatever exists. `cbsAncestorCodes`
-  // names none of the first and misses the second, so opening what it listed
-  // left the linked row behind a closed parent — for every typed line, which
-  // is most of the catalog. Runs on the code rather than on `nodes`, so
-  // re-rendering does not keep re-selecting a row the user has since clicked
+  // The path is read off the built tree, not computed from the code:
+  // `cbsAncestorCodes` lists every code that COULD be above the row, and only
+  // the tree knows which of them is. Runs on the code rather than on `nodes`,
+  // so re-rendering does not keep re-selecting a row the user has since clicked
   // away from.
   React.useEffect(() => {
     if (!focusCode) return;

@@ -16,10 +16,10 @@ import {
   replaceInCell,
   replaceAll,
   sortRows,
-  writeCtxFromMeta,
   type RangeSelection,
   type WriteCtx,
 } from "./grid-range";
+import { useWriteCtx } from "./use-write-ctx";
 import { makeBlankRow } from "./fef-cells";
 import {
   GUTTER_WIDTH,
@@ -127,22 +127,7 @@ export function useGridRangeEditing({
   // The grid hands in the ctx it also put on the table meta, so the range
   // operations and the cell editors share one index. Built here only when a
   // caller (a test) does not supply one.
-  const ownCtx = React.useMemo<WriteCtx>(
-    () => writeCtxFromMeta(meta),
-    [
-      meta?.roleOptions,
-      meta?.scheduleOptions,
-      meta?.roleRates,
-      meta?.areaOptions,
-      meta?.cbsOptions,
-      meta?.catalogCbsOptions,
-      meta?.rolledUpCbsCodes,
-      meta?.crewMixOptions,
-      meta?.pipingFactorLookup,
-      meta?.weldGroupMaterialMap,
-      meta?.steelMemberUomLookup,
-    ],
-  );
+  const ownCtx = useWriteCtx(meta);
   const writeCtx = sharedWriteCtx ?? ownCtx;
 
   // Snapshot of everything a deferred (drag mouseup) handler needs, refreshed

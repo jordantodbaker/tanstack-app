@@ -152,6 +152,7 @@ describe("getGroupL1", () => {
 describe("cbsAncestorCodes", () => {
   it("walks up the segments, then the division root", () => {
     expect(cbsAncestorCodes("052-10-0500-00-L")).toEqual([
+      "052-10-0500-00-0",
       "052-10-0000-00-L",
       "052-10-0000-00-0",
       "052-00-0000-00-L",
@@ -183,15 +184,73 @@ describe("cbsAncestorCodes", () => {
     expect(cbsAncestorCodes("600-00-0000-00-M")).toEqual(["600-00-0000-00-0"]);
   });
 
-  it("ignores trailing markers, which are not levels", () => {
+  it("gives a trailing marker no level of its own", () => {
     // The Pipe Shop's -ST / -LB suffixes sit in L5 with L3/L4 still "00", so
-    // they add no level and no ancestor of their own.
+    // the row is the account's, beneath its roll-up.
     expect(cbsAncestorCodes("601-05-0000-ST-L")).toEqual([
+      "601-05-0000-00-0",
+      "601-05-0000-ST-0",
       "601-00-0000-00-L",
+      "601-00-0000-ST-L",
       "601-00-0000-00-0",
+      "601-00-0000-ST-0",
       "600-00-0000-00-L",
       "600-00-0000-00-0",
     ]);
+  });
+
+  it("agrees with the tree on who is above whom", () => {
+    // Every shape the master uses, including the ones that nest oddly: typed
+    // lines under their own roll-up, schedule markers, and levels that exist
+    // only as a typed line.
+    const tree = buildCbsTree(
+      [
+        "050-00-0000-00-0",
+        "052-15-0000-00-L",
+        "052-15-1000-00-L",
+        "290-00-0000-00-0",
+        "290-05-0000-00-S",
+        "600-00-0000-00-0",
+        "600-00-0000-00-M",
+        "601-05-0000-LB-L",
+        "620-00-0000-00-0",
+        "620-LB-0000-00-0",
+        "620-LB-1200-00-0",
+        "620-LB-1200-00-L",
+        "620-LB-1200-ST-L",
+        "650-00-0000-00-0",
+        "650-LB-12ER-00-0",
+        "650-LB-12ER-ST-L",
+        "655-00-0000-00-0",
+        "655-LB-0000-00-0",
+        "655-LB-1000-ST-L",
+        "655-LB-10ER-ST-L",
+        "655-LB-10FB-ST-L",
+      ].map((c) => item(c)),
+    );
+    const withChildren = new Set<string>();
+    const chains = new Map<string, string[]>();
+    const walk = (nodes: typeof tree, above: string[]) => {
+      for (const n of nodes) {
+        const code = n.item.displayCode;
+        chains.set(code, above);
+        if (n.children.length > 0) withChildren.add(code);
+        walk(n.children, [code, ...above]);
+      }
+    };
+    walk(tree, []);
+    expect(chains.get("655-LB-10ER-ST-L")).toEqual([
+      "655-LB-1000-ST-L",
+      "655-LB-0000-00-0",
+      "655-00-0000-00-0",
+      "600-00-0000-00-0",
+    ]);
+    for (const [code, above] of chains) {
+      expect(
+        cbsAncestorCodes(code).filter((c) => withChildren.has(c)),
+        code,
+      ).toEqual(above);
+    }
   });
 
   it("names every code buildCbsTree would parent to, so a subset still nests", () => {

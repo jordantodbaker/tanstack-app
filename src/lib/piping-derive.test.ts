@@ -8,9 +8,25 @@ import {
   pipingRowCodes,
   pipingSeriesFor,
   pipingSizeCode,
-  resolveCbsStamp,
 } from "./piping-derive";
 import { parsePipingGroupCodes } from "./piping-group-sync";
+
+/** The first of a row's codes that `find` knows: undefined with none to try. */
+function firstMatch(
+  series: string,
+  bore: string,
+  find: (
+    code: string,
+  ) => { displayCode: string; name: string; uom: string } | undefined,
+  narrowing?: Parameters<typeof pipingCostCodes>[2],
+) {
+  const codes = pipingCostCodes(series, bore, narrowing);
+  if (codes.length === 0) return undefined;
+  const hit = codes.map(find).find((o) => o !== undefined);
+  return hit
+    ? { id: hit.displayCode, name: hit.name, unit: hit.uom }
+    : { id: "", name: "", unit: "" };
+}
 
 /**
  * Modelled on the real Master CBS, which keys the metallurgy families
@@ -93,9 +109,9 @@ describe("pipingCostCodes", () => {
   });
 });
 
-describe("resolveCbsStamp", () => {
+describe("the pipingCostCodes ladder", () => {
   it("resolves a Shop row to the bore rollup that repeats the bore", () => {
-    expect(resolveCbsStamp("610", "MB", find)).toEqual({
+    expect(firstMatch("610", "MB", find)).toEqual({
       id: "610-MB-0000-MB-L",
       name: "Shop Fab Carbon Steel Medium Bore",
       unit: "LF",
@@ -105,7 +121,7 @@ describe("resolveCbsStamp", () => {
   it("resolves a Field row to the plain install bore rollup", () => {
     // The install series leaves the last segment blank where shop repeats the
     // bore. Trying only one shape is why Field rows resolved to nothing.
-    expect(resolveCbsStamp("640", "MB", find)).toEqual({
+    expect(firstMatch("640", "MB", find)).toEqual({
       id: "640-MB-0000-00-L",
       name: "Install Carbon Steel Medium Bore",
       unit: "LF",
@@ -113,7 +129,7 @@ describe("resolveCbsStamp", () => {
   });
 
   it("resolves the copper/brass/aluminum series to its plain bore rollup", () => {
-    expect(resolveCbsStamp("645", "MB", find)).toEqual({
+    expect(firstMatch("645", "MB", find)).toEqual({
       id: "645-MB-0000-00-L",
       name: "Install Copper Medium Bore",
       unit: "LF",
@@ -123,8 +139,8 @@ describe("resolveCbsStamp", () => {
   it("leaves the row alone when the inputs can't compose a code", () => {
     // Nothing was looked up, so nothing is known — and the row's current item
     // may be a Name the estimator picked by hand.
-    expect(resolveCbsStamp("", "MB", find)).toBeUndefined();
-    expect(resolveCbsStamp("610", "", find)).toBeUndefined();
+    expect(firstMatch("", "MB", find)).toBeUndefined();
+    expect(firstMatch("610", "", find)).toBeUndefined();
   });
 
   it("clears rather than settling for the metallurgy summary row", () => {
@@ -132,7 +148,7 @@ describe("resolveCbsStamp", () => {
     // "0" rollup, not a cost account. Stamping it would put hours against a
     // summary — and because every L1 has one, a stale metallurgy code would
     // resolve to an unrelated account instead of failing visibly.
-    expect(resolveCbsStamp("641", "MB", find)).toEqual({
+    expect(firstMatch("641", "MB", find)).toEqual({
       id: "",
       name: "",
       unit: "",
@@ -151,7 +167,7 @@ describe("resolveCbsStamp", () => {
             uom: "LS",
           }
         : undefined;
-    expect(resolveCbsStamp("603", "MB", withSupport)).toEqual({
+    expect(firstMatch("603", "MB", withSupport)).toEqual({
       id: "",
       name: "",
       unit: "",
@@ -161,7 +177,7 @@ describe("resolveCbsStamp", () => {
   it("clears the row's item when no shape matches", () => {
     // Every shape was tried and the catalog has none of them — keeping the
     // previous item would leave the sheet asserting a contradicted cost code.
-    expect(resolveCbsStamp("699", "MB", find)).toEqual({
+    expect(firstMatch("699", "MB", find)).toEqual({
       id: "",
       name: "",
       unit: "",
@@ -374,7 +390,7 @@ describe("pipingCostCodes with size and Fabricate / Erect", () => {
   });
 });
 
-describe("resolveCbsStamp with size and Fabricate / Erect", () => {
+describe("the ladder with size and Fabricate / Erect", () => {
   /** Stands in for a project's enabled catalog. */
   const catalog = (codes: Record<string, string>) => (code: string) =>
     codes[code]
@@ -390,13 +406,13 @@ describe("resolveCbsStamp with size and Fabricate / Erect", () => {
 
   it("selects the Erect item when the row says Erect", () => {
     expect(
-      resolveCbsStamp("640", "LB", CATALOG, { sizeCode: "12", feCode: "ER" }),
+      firstMatch("640", "LB", CATALOG, { sizeCode: "12", feCode: "ER" }),
     ).toMatchObject({ name: 'Install Carbon Steel Large Bore 12" - Erect' });
   });
 
   it("selects the Fabricate item when the row says Fabricate", () => {
     expect(
-      resolveCbsStamp("640", "LB", CATALOG, { sizeCode: "12", feCode: "FB" }),
+      firstMatch("640", "LB", CATALOG, { sizeCode: "12", feCode: "FB" }),
     ).toMatchObject({
       name: 'Install Carbon Steel Large Bore 12" - Field Fabricate',
     });
@@ -404,12 +420,12 @@ describe("resolveCbsStamp with size and Fabricate / Erect", () => {
 
   it("selects the nominal-size item when the row has a size but no work type", () => {
     expect(
-      resolveCbsStamp("640", "LB", CATALOG, { sizeCode: "12" }),
+      firstMatch("640", "LB", CATALOG, { sizeCode: "12" }),
     ).toMatchObject({ name: 'Install Carbon Steel Large Bore 12"' });
   });
 
   it("falls back to the bore rollup when the row has no size", () => {
-    expect(resolveCbsStamp("640", "LB", CATALOG)).toMatchObject({
+    expect(firstMatch("640", "LB", CATALOG)).toMatchObject({
       name: "Install Carbon Steel Large Bore",
     });
   });
@@ -419,7 +435,7 @@ describe("resolveCbsStamp with size and Fabricate / Erect", () => {
       "640LB000000L": "Install Carbon Steel Large Bore",
     });
     expect(
-      resolveCbsStamp("640", "LB", narrow, { sizeCode: "12", feCode: "ER" }),
+      firstMatch("640", "LB", narrow, { sizeCode: "12", feCode: "ER" }),
     ).toMatchObject({ name: "Install Carbon Steel Large Bore" });
   });
 
@@ -429,7 +445,7 @@ describe("resolveCbsStamp with size and Fabricate / Erect", () => {
       "645LB12FBSTL": 'Field Fab Copper LB: 12" Sch Standard or less',
     });
     expect(
-      resolveCbsStamp("645", "LB", copper, { sizeCode: "12", feCode: "FB" }),
+      firstMatch("645", "LB", copper, { sizeCode: "12", feCode: "FB" }),
     ).toMatchObject({
       name: 'Field Fab Copper LB: 12" Sch Standard or less',
     });
@@ -437,7 +453,7 @@ describe("resolveCbsStamp with size and Fabricate / Erect", () => {
 
   it("still clears the item when nothing in the ladder matches", () => {
     expect(
-      resolveCbsStamp("640", "LB", catalog({}), {
+      firstMatch("640", "LB", catalog({}), {
         sizeCode: "12",
         feCode: "ER",
       }),

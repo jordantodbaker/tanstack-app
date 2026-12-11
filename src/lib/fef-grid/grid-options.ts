@@ -8,38 +8,34 @@ import React from "react";
 import type { VisibilityState } from "@tanstack/react-table";
 import type { CbsOption } from "~/lib/types";
 import type { FefTableMeta } from "~/lib/fef-table-types";
-import { writeCtxFromMeta } from "~/lib/grid-range";
+import { useWriteCtx } from "~/lib/use-write-ctx";
 
 export function useGridOptions(
   meta: FefTableMeta | undefined,
   columnVisibility: VisibilityState | undefined,
 ) {
+  // The lookups a write derives through, shared by the cell editors (via the
+  // table meta) and the range operations. One object per set of option lists,
+  // so `grid-range`'s index is built once per grid.
+  const writeCtx = useWriteCtx(meta);
+
   // Identity that flips when any non-row-data input that affects cell
-  // rendering changes reference: query-derived meta arrays (e.g. an admin
-  // added a Role and `roleOptions` was re-fetched) or `columnVisibility`
-  // (the Show/Hide Details toggle adds/removes whole columns). Threading
-  // this token through `FefTableRow`'s memo comparator makes every row
-  // re-render exactly when the visible cell list or dropdown contents
-  // could have changed, without re-rendering on keystrokes. Excludes
-  // `selectedRowIndices` on purpose — selection changes already propagate
-  // through each row's `selected` prop.
+  // rendering changes reference: the write lookups above, the option lists
+  // only the cells read, or `columnVisibility` (the Show/Hide Details toggle
+  // adds/removes whole columns). Threading this token through
+  // `FefTableRow`'s memo comparator makes every row re-render exactly when
+  // the visible cell list or dropdown contents could have changed, without
+  // re-rendering on keystrokes. Excludes `selectedRowIndices` on purpose —
+  // selection changes already propagate through each row's `selected` prop.
   const metaRev = React.useMemo(
     () => ({}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
-      meta?.cbsOptions,
+      writeCtx,
       meta?.weldGroupOptions,
-      meta?.weldGroupMaterialMap,
-      meta?.roleOptions,
-      meta?.scheduleOptions,
-      meta?.roleRates,
-      meta?.crewMixOptions,
       meta?.taskCodeOptions,
       meta?.steelMemberOptions,
-      meta?.steelMemberUomLookup,
       meta?.steelMemberTonsLookup,
-      meta?.pipingFactorLookup,
-      meta?.areaOptions,
       columnVisibility,
     ],
   );
@@ -101,27 +97,6 @@ export function useGridOptions(
     () =>
       (meta?.weldGroupOptions ?? []).map((opt) => ({ value: opt, label: opt })),
     [meta?.weldGroupOptions],
-  );
-
-  // The lookups a write derives through, shared by the cell editors (via the
-  // table meta) and the range operations (via the hook below). One object
-  // per set of option lists, so `grid-range`'s index is built once per grid.
-  const writeCtx = React.useMemo(
-    () => writeCtxFromMeta(meta),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      meta?.roleOptions,
-      meta?.scheduleOptions,
-      meta?.roleRates,
-      meta?.areaOptions,
-      meta?.cbsOptions,
-      meta?.catalogCbsOptions,
-      meta?.rolledUpCbsCodes,
-      meta?.crewMixOptions,
-      meta?.pipingFactorLookup,
-      meta?.weldGroupMaterialMap,
-      meta?.steelMemberUomLookup,
-    ],
   );
 
   return {
